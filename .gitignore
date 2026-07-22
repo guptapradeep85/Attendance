@@ -1,6 +1,7 @@
 # Dependencies and build output
 node_modules/
 .next/
+.next-stale-*/
 out/
 coverage/
 playwright-report/
@@ -28,4 +29,3 @@ Thumbs.db
 /AKGEC Attendance Manager (standalone).html
 /AKGEC Faculty Attendance Manager.zip
 /legacy-standalone-app/private-originals/
-
