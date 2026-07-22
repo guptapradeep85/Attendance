@@ -1,0 +1,132 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f3f6fb;
+  --foreground: #0f172a;
+  --navy: #102a4c;
+  --navy-deep: #07192f;
+  --blue: #2563eb;
+  --blue-soft: #eaf2ff;
+  --line: #d9e2ef;
+  --muted: #5e6f86;
+  --present: #15803d;
+  --present-soft: #dcfce7;
+  --absent: #c62828;
+  --absent-soft: #fee2e2;
+  --college: #b45309;
+  --college-soft: #fef3c7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  background: var(--background);
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(circle at 92% 8%, rgb(37 99 235 / 7%), transparent 26rem),
+    var(--background);
+  color: var(--foreground);
+  font-family: var(--font-body), Arial, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  outline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid rgb(37 99 235 / 45%);
+}
+
+::selection {
+  background: #bfdbfe;
+  color: #102a4c;
+}
+
+.font-mono-data {
+  font-family: var(--font-mono), Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-surface {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+
+.data-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.data-grid th {
+  border-bottom: 1px solid var(--line);
+  background: #f8fafc;
+  color: #52637a;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  padding: 0.7rem 0.8rem;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.data-grid td {
+  border-bottom: 1px solid #edf1f7;
+  padding: 0.72rem 0.8rem;
+  vertical-align: middle;
+}
+
+.data-grid tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .card-surface {
+    box-shadow: none;
+  }
+}

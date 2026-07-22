@@ -1,0 +1,19 @@
+{
+  "name": "AKGEC Faculty Attendance Manager",
+  "short_name": "AKGEC Attendance",
+  "description": "Secure faculty attendance management for AKGEC Department of CSE",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f3f6fb",
+  "theme_color": "#102a4c",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
+
