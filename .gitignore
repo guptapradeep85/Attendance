@@ -1,0 +1,31 @@
+# Dependencies and build output
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Environment and local runtime state
+.env
+.env.*
+!.env.example
+.vercel/
+.supabase/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local audit workspace
+.codex-audit/
+
+# Supplied originals containing identifiable student attendance data.
+# These remain preserved locally and are intentionally never published.
+/AKGEC Attendance Manager (standalone).html
+/AKGEC Faculty Attendance Manager.zip
+/legacy-standalone-app/private-originals/
+

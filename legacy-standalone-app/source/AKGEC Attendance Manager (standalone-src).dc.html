@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<template id="__bundler_thumbnail" data-bg-color="#12284b">
+  <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+    <rect width="1200" height="800" fill="#12284b"/>
+    <rect x="470" y="250" width="260" height="260" rx="34" fill="#ffffff"/>
+    <path d="M540 385l45 45 90 -100" fill="none" stroke="#16a34a" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="600" y="600" text-anchor="middle" font-family="system-ui,sans-serif" font-size="58" font-weight="700" fill="#ffffff">AKGEC</text>
+    <text x="600" y="660" text-anchor="middle" font-family="system-ui,sans-serif" font-size="30" font-weight="500" fill="#94a3b8">Attendance Manager</text>
+  </svg>
+</template>
+<x-dc>
+<helmet data-dc-atomics>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'IBM Plex Sans',system-ui,-apple-system,sans-serif;background:#eef2f7;color:#0f172a;-webkit-font-smoothing:antialiased}
+  a{color:#2563eb;text-decoration:none}
+  a:hover{color:#1e40af}
+  button{font-family:inherit;cursor:pointer}
+  input,select,textarea{font-family:inherit}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:6px;border:2px solid #eef2f7}
+  ::-webkit-scrollbar-track{background:transparent}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+</style>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="./seed-data.js"></script>
+</helmet>
+<div style="min-height:100vh">{{ app }}</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  C = {navy:'#12284b',primary:'#1d4ed8',blue:'#2563eb',bg:'#eef2f7',panel:'#ffffff',line:'#e2e8f0',line2:'#f1f5f9',text:'#0f172a',mut:'#64748b',mut2:'#94a3b8',
+    P:'#16a34a',A:'#dc2626',PC:'#d97706',Pbg:'#dcfce7',Abg:'#fee2e2',PCbg:'#fef3c7',Pln:'#166534',Aln:'#991b1b',PCln:'#92400e'};
+  INST = {name:'AJAY KUMAR GARG ENGINEERING COLLEGE, GHAZIABAD',dept:'Department of Computer Science and Engineering',session:'2026-27',sem:'VII Semester',faculty:'Dr. Pradeep Gupta'};
+  SUBJECTS = [{code:'BCS-071',name:'Cloud Computing'},{code:'BCS-752',name:'Internship Assessment'}];
+  SECTIONS = ['CS-2','CS-3'];
+  KEY = 'akgec_attn_v1';
+
+  state = {screen:'dashboard', data:null, mobile:false, toast:null, confirm:null, ta:null,
+    hist:{}, rep:{}, low:{threshold:75}, abs:{}, exp:{}, stu:{}, busy:false};
+
+  // ---------- lifecycle ----------
+  componentDidMount(){
+    this.loadData();
+    this._onResize=()=>this.setState({mobile:window.innerWidth<860});
+    this._onResize();
+    window.addEventListener('resize',this._onResize);
+    this._onKey=(e)=>this.handleKey(e);
+    window.addEventListener('keydown',this._onKey);
+    window.addEventListener('beforeunload',(e)=>{ if(this.state.ta&&this.state.ta.dirty){e.preventDefault();e.returnValue='';} });
+  }
+  componentWillUnmount(){ window.removeEventListener('resize',this._onResize); window.removeEventListener('keydown',this._onKey); }
+
+  loadData(){
+    let data=null;
+    try{ const raw=localStorage.getItem(this.KEY); if(raw) data=JSON.parse(raw); }catch(e){}
+    if(!data){
+      const seed=window.SEED||{students:[],sessions:[],records:[]};
+      data={students:JSON.parse(JSON.stringify(seed.students)),sessions:JSON.parse(JSON.stringify(seed.sessions)),
+        records:JSON.parse(JSON.stringify(seed.records)),followups:[],audit:[{ts:this.now(),action:'SEED',table:'system',detail:'Imported '+seed.students.length+' students & '+seed.sessions.length+' sessions from workbook'}]};
+      this.persist(data);
+    }
+    this.setState({data, ta:this.freshTA(data)});
+  }
+  persist(data){ try{ localStorage.setItem(this.KEY, JSON.stringify(data)); }catch(e){ this.toast('Storage error: '+e.message,'error'); } }
+  commit(mut, auditEntry){
+    const data=JSON.parse(JSON.stringify(this.state.data));
+    mut(data);
+    if(auditEntry) data.audit.unshift(Object.assign({ts:this.now(),user:this.INST.faculty},auditEntry));
+    this.persist(data);
+    this.setState({data});
+    return data;
+  }
+
+  // ---------- utils ----------
+  now(){ return new Date().toISOString(); }
+  today(){ const iso=new Date().toISOString().slice(0,10); return iso<'2026-07-22'?'2026-07-22':iso; }
+  fmtDate(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-').map(Number); const M=['January','February','March','April','May','June','July','August','September','October','November','December']; return String(d).padStart(2,'0')+' '+M[m-1]+' '+y; }
+  fmtDateShort(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-').map(Number); const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return String(d).padStart(2,'0')+' '+M[m-1]+' '+y; }
+  fmtTs(ts){ if(!ts) return '—'; const d=new Date(ts); return this.fmtDateShort(d.toISOString().slice(0,10))+', '+d.toTimeString().slice(0,5); }
+  subj(code){ return this.SUBJECTS.find(s=>s.code===code)||{code,name:code}; }
+  subjLabel(code){ const s=this.subj(code); return s.name+' ('+s.code+')'; }
+  pct(p,total){ return total>0?((p/total)*100):0; }
+  toast(msg,type){ this.setState({toast:{msg,type:type||'success',id:Date.now()}}); clearTimeout(this._tt); this._tt=setTimeout(()=>this.setState({toast:null}),3200); }
+  confirm(cfg){ this.setState({confirm:cfg}); }
+
+  // ---------- data selectors ----------
+  studentsIn(section,includeInactive){ return this.state.data.students.filter(s=>s.section===section&&(includeInactive||s.active)).sort((a,b)=>a.serial-b.serial); }
+  student(id){ return this.state.data.students.find(s=>s.id===id); }
+  recsOf(sessionId){ return this.state.data.records.filter(r=>r.sessionId===sessionId); }
+  savedSessions(){ return this.state.data.sessions.filter(s=>s.status==='saved'); }
+  sessionsFor(subjectCode,section,savedOnly){ return this.state.data.sessions.filter(s=>s.subjectCode===subjectCode&&s.section===section&&(!savedOnly||s.status==='saved'))
+      .sort((a,b)=> a.date===b.date ? (a.period||'').localeCompare(b.period||'') : a.date.localeCompare(b.date)); }
+  sessionKey(s){ return [s.date,s.subjectCode,s.section,s.period||''].join('|'); }
+  findDuplicate(s,exceptId){ return this.state.data.sessions.find(x=>x.id!==exceptId&&this.sessionKey(x)===this.sessionKey(s)); }
+
+  // stats for a student within a subject (their section)
+  studentSubjectStats(studentId,subjectCode){
+    const st=this.student(studentId); if(!st) return null;
+    const sess=this.sessionsFor(subjectCode,st.section,true);
+    let P=0,PC=0,A=0; const hist=[];
+    sess.forEach(s=>{ const r=this.recsOf(s.id).find(r=>r.studentId===studentId); if(!r) return; if(r.status==='P')P++; else if(r.status==='PC')PC++; else A++; hist.push({date:s.date,period:s.period,status:r.status}); });
+    const conducted=P+PC+A, present=P+PC;
+    return {conducted,P,PC,A,present,pct:this.pct(present,conducted),hist};
+  }
+  studentAllStats(studentId){
+    const st=this.student(studentId); let P=0,PC=0,A=0;
+    this.savedSessions().filter(s=>s.section===st.section).forEach(s=>{ const r=this.recsOf(s.id).find(r=>r.studentId===studentId); if(!r) return; if(r.status==='P')P++;else if(r.status==='PC')PC++;else A++; });
+    const conducted=P+PC+A; return {conducted,P,PC,A,present:P+PC,pct:this.pct(P+PC,conducted)};
+  }
+  consecutiveAbsence(studentId,subjectCode){
+    const st=this.student(studentId); const sess=this.sessionsFor(subjectCode,st.section,true).slice().reverse();
+    let c=0; for(const s of sess){ const r=this.recsOf(s.id).find(r=>r.studentId===studentId); if(r&&r.status==='A')c++; else break; } return c;
+  }
+  absentLastTwo(subjectCode,section){
+    const sess=this.sessionsFor(subjectCode,section,true);
+    if(sess.length<2) return {insufficient:true,conducted:sess.length};
+    const two=sess.slice(-2); const [s1,s2]=two; // s1 earlier, s2 later
+    const list=[];
+    this.studentsIn(section).forEach(st=>{
+      const r1=this.recsOf(s1.id).find(r=>r.studentId===st.id);
+      const r2=this.recsOf(s2.id).find(r=>r.studentId===st.id);
+      if(r1&&r2&&r1.status==='A'&&r2.status==='A'){
+        const ss=this.studentSubjectStats(st.id,subjectCode);
+        const fu=this.state.data.followups.find(f=>f.studentId===st.id&&f.subjectCode===subjectCode&&f.section===section);
+        list.push({st,first:s1.date,second:s2.date,stats:ss,followup:fu?fu.status:'Pending',remarks:fu?fu.remarks:''});
+      }
+    });
+    return {list,two,conducted:sess.length};
+  }
+  dashboardAbsentCount(){ let n=0; this.SECTIONS.forEach(sec=>this.SUBJECTS.forEach(su=>{ const r=this.absentLastTwo(su.code,sec); if(!r.insufficient) n+=r.list.length; })); return n; }
+
+  // ---------- Take Attendance state ----------
+  freshTA(data){ return {date:this.today(),subjectCode:'BCS-071',section:'CS-2',period:'',lecture:'',start:'',end:'',
+    marks:{},remarks:{},dirty:false,editingId:null,search:'',filter:'all',cursor:-1,draft:false}; }
+  taSet(patch,markDirty){ this.setState(s=>({ta:Object.assign({},s.ta,patch, markDirty!==false?{dirty:true}:{})})); }
+  taStudents(){ const ta=this.state.ta; let list=this.studentsIn(ta.section); const q=ta.search.trim().toLowerCase();
+    if(q) list=list.filter(s=>s.name.toLowerCase().includes(q)||s.roll.includes(q));
+    if(ta.filter!=='all') list=list.filter(s=>ta.marks[s.id]===ta.filter);
+    return list; }
+  setMark(id,status){ const m=Object.assign({},this.state.ta.marks); m[id]=status; this.taSet({marks:m}); }
+  setRemark(id,val){ const r=Object.assign({},this.state.ta.remarks); r[id]=val; this.taSet({remarks:r}); }
+  markAll(status){ const m=Object.assign({},this.state.ta.marks); this.studentsIn(this.state.ta.section).forEach(s=>m[s.id]=status); this.taSet({marks:m}); this.toast('Marked all '+status); }
+  clearAll(){ this.taSet({marks:{}}); this.toast('Cleared all marks'); }
+  copyPrevious(){ const ta=this.state.ta; const prev=this.sessionsFor(ta.subjectCode,ta.section,true).filter(s=>this.sessionKey(s)!==this.sessionKey(ta)).slice(-1)[0];
+    if(!prev){ this.toast('No previous class found for this subject & section','error'); return; }
+    const m={}; this.recsOf(prev.id).forEach(r=>m[r.studentId]=r.status); this.taSet({marks:m}); this.toast('Copied marks from '+this.fmtDateShort(prev.date)+(prev.period?' '+prev.period:'')); }
+
+  taSummary(){ const ta=this.state.ta; const studs=this.studentsIn(ta.section); let P=0,PC=0,A=0,unmarked=0;
+    studs.forEach(s=>{ const v=ta.marks[s.id]; if(v==='P')P++; else if(v==='PC')PC++; else if(v==='A')A++; else unmarked++; });
+    const total=studs.length, present=P+PC; return {total,P,PC,A,present,unmarked,pct:this.pct(present,total)}; }
+
+  loadSessionIntoTA(sessionId){ const s=this.state.data.sessions.find(x=>x.id===sessionId); if(!s) return;
+    const m={},rm={}; this.recsOf(s.id).forEach(r=>{m[r.studentId]=r.status; if(r.remarks)rm[r.studentId]=r.remarks;});
+    this.setState({screen:'take',ta:{date:s.date,subjectCode:s.subjectCode,section:s.section,period:s.period||'',lecture:s.lecture||'',start:s.start||'',end:s.end||'',marks:m,remarks:rm,dirty:false,editingId:s.id,search:'',filter:'all',cursor:-1,draft:s.status==='draft'}}); }
+
+  saveAttendance(asDraft){
+    const ta=this.state.ta; const sm=this.taSummary();
+    if(!ta.date){ this.toast('Please select a date','error'); return; }
+    if(ta.date>this.today()){ this.toast('Cannot record attendance for a future date','error'); return; }
+    if(!asDraft && sm.unmarked>0){ this.toast(sm.unmarked+' student(s) still unmarked','error'); return; }
+    const cand={date:ta.date,subjectCode:ta.subjectCode,section:ta.section,period:ta.period};
+    const dup=this.findDuplicate(cand,ta.editingId);
+    if(dup){ this.confirm({title:'Attendance record already exists',
+      lines:['A '+(dup.status==='draft'?'draft ':'')+'record already exists for:',this.fmtDate(ta.date),this.subjLabel(ta.subjectCode)+' · '+ta.section+(ta.period?' · '+ta.period:'')],
+      okLabel:'Open existing record', cancelLabel:'Cancel',
+      onOk:()=>{ this.setState({confirm:null}); this.loadSessionIntoTA(dup.id); } }); return; }
+    const doSave=()=>{
+      this.setState({confirm:null});
+      const id=ta.editingId||('S'+Date.now());
+      const isEdit=!!ta.editingId;
+      this.commit(d=>{
+        let sess=d.sessions.find(x=>x.id===id);
+        const base={id,date:ta.date,subjectCode:ta.subjectCode,section:ta.section,period:ta.period,lecture:ta.lecture,start:ta.start,end:ta.end,faculty:this.INST.faculty,status:asDraft?'draft':'saved'};
+        if(sess){ Object.assign(sess,base,{updatedAt:this.now()}); }
+        else { d.sessions.push(Object.assign(base,{createdAt:this.now(),updatedAt:this.now()})); }
+        d.records=d.records.filter(r=>r.sessionId!==id);
+        this.studentsIn(ta.section).forEach(s=>{ const v=ta.marks[s.id]; if(v){ d.records.push({sessionId:id,studentId:s.id,status:v,remarks:ta.remarks[s.id]||''}); } });
+      }, {action:isEdit?'UPDATE_SESSION':'CREATE_SESSION',table:'AttendanceSessions',recordId:id,
+          detail:this.subjLabel(ta.subjectCode)+' · '+ta.section+' · '+this.fmtDateShort(ta.date)+' → P:'+sm.P+' PC:'+sm.PC+' A:'+sm.A+(asDraft?' (draft)':'')});
+      this.setState({ta:Object.assign({},this.state.ta,{dirty:false,editingId:id,draft:asDraft})});
+      this.toast((asDraft?'Draft saved':(isEdit?'Attendance updated':'Attendance saved'))+' — '+sm.pct.toFixed(2)+'%');
+    };
+    if(asDraft){ doSave(); return; }
+    this.confirm({title:(ta.editingId?'Update':'Save')+' attendance?',
+      table:[['Date',this.fmtDate(ta.date)],['Subject',this.subjLabel(ta.subjectCode)],['Section',ta.section],['Period',ta.period||'—'],
+        ['Total Students',sm.total],['Present (P)',sm.P],['PC',sm.PC],['Total Present',sm.present],['Absent (A)',sm.A],['Attendance %',sm.pct.toFixed(2)+'%']],
+      okLabel:ta.editingId?'Update Attendance':'Save Attendance', cancelLabel:'Go back', onOk:doSave });
+  }
+  deleteSession(id){ const s=this.state.data.sessions.find(x=>x.id===id); if(!s) return;
+    this.confirm({title:'Delete attendance record?',lines:['This permanently removes:',this.subjLabel(s.subjectCode)+' · '+s.section,this.fmtDate(s.date)+(s.period?' · '+s.period:'')],
+      okLabel:'Delete', danger:true, cancelLabel:'Cancel',
+      onOk:()=>{ this.commit(d=>{ d.sessions=d.sessions.filter(x=>x.id!==id); d.records=d.records.filter(r=>r.sessionId!==id); },
+        {action:'DELETE_SESSION',table:'AttendanceSessions',recordId:id,detail:this.subjLabel(s.subjectCode)+' · '+s.section+' · '+this.fmtDateShort(s.date)});
+        this.setState({confirm:null}); this.toast('Record deleted'); } }); }
+  duplicateSession(id){ this.loadSessionIntoTA(id); this.setState(s=>({ta:Object.assign({},s.ta,{editingId:null,date:this.today(),dirty:true,draft:false})})); this.toast('Loaded as new session — adjust date & save'); }
+
+  handleKey(e){
+    if(this.state.screen!=='take'||!this.state.ta) return;
+    const tag=(e.target.tagName||'').toLowerCase(); if(tag==='input'||tag==='textarea'||tag==='select') return;
+    const list=this.taStudents(); if(!list.length) return;
+    let cur=this.state.ta.cursor; if(cur<0||cur>=list.length) cur=0;
+    const k=e.key.toLowerCase();
+    if(k==='p'||k==='a'||(k==='c')){ e.preventDefault(); const st=k==='c'?'PC':k.toUpperCase(); this.setMark(list[cur].id,st); const nc=Math.min(cur+1,list.length-1); this.setState(s=>({ta:Object.assign({},s.ta,{cursor:nc})})); }
+    else if(e.key==='ArrowDown'){ e.preventDefault(); this.setState(s=>({ta:Object.assign({},s.ta,{cursor:Math.min(cur+1,list.length-1)})})); }
+    else if(e.key==='ArrowUp'){ e.preventDefault(); this.setState(s=>({ta:Object.assign({},s.ta,{cursor:Math.max(cur-1,0)})})); }
+  }
+
+  // ---------- navigation ----------
+  nav(screen){ const ta=this.state.ta;
+    if(this.state.screen==='take'&&ta&&ta.dirty&&screen!=='take'){
+      this.confirm({title:'Unsaved changes',lines:['You have unsaved attendance marks. Leave without saving?'],okLabel:'Leave',danger:true,cancelLabel:'Stay',
+        onOk:()=>{ this.setState({confirm:null,screen,ta:this.freshTA(this.state.data)}); }}); return; }
+    this.setState({screen}); }
+
+  // ---------- student management ----------
+  saveStudent(form,editId){
+    const roll=form.roll.trim();
+    if(!roll||!form.name.trim()){ this.toast('Roll number and name are required','error'); return false; }
+    const dup=this.state.data.students.find(s=>s.roll===roll&&s.id!==editId);
+    if(dup){ this.toast('Duplicate roll number: '+roll,'error'); return false; }
+    this.commit(d=>{ if(editId){ const s=d.students.find(x=>x.id===editId); Object.assign(s,{roll,name:form.name.trim(),section:form.section,admissionType:form.admissionType,active:form.active}); }
+      else { const serial=Math.max(0,...d.students.filter(x=>x.section===form.section).map(x=>x.serial))+1; d.students.push({id:roll,roll,name:form.name.trim(),section:form.section,serial,admissionType:form.admissionType||'Regular',active:true}); } },
+      {action:editId?'UPDATE_STUDENT':'CREATE_STUDENT',table:'Students',recordId:roll,detail:form.name.trim()+' ('+roll+') · '+form.section});
+    this.toast(editId?'Student updated':'Student added'); return true;
+  }
+  toggleStudentActive(id){ const s=this.student(id); this.commit(d=>{ const x=d.students.find(x=>x.id===id); x.active=!x.active; },
+    {action:'TOGGLE_ACTIVE',table:'Students',recordId:id,detail:s.name+' → '+(s.active?'deactivated':'reactivated')}); }
+  removeStudent(id){ const s=this.student(id); this.confirm({title:'Remove student?',lines:[s.name+' ('+s.roll+')','This also removes their attendance records.'],okLabel:'Remove',danger:true,cancelLabel:'Cancel',
+    onOk:()=>{ this.commit(d=>{ d.students=d.students.filter(x=>x.id!==id); d.records=d.records.filter(r=>r.studentId!==id); },{action:'DELETE_STUDENT',table:'Students',recordId:id,detail:s.name}); this.setState({confirm:null}); this.toast('Student removed'); }}); }
+
+  setFollowup(studentId,subjectCode,section,patch){ this.commit(d=>{ let f=d.followups.find(f=>f.studentId===studentId&&f.subjectCode===subjectCode&&f.section===section);
+    if(!f){ f={studentId,subjectCode,section,status:'Pending',remarks:'',date:this.now()}; d.followups.push(f); } Object.assign(f,patch,{date:this.now()}); },
+    {action:'FOLLOWUP',table:'FollowUps',recordId:studentId,detail:'Follow-up: '+(patch.status||'')}); }
+
+  // ---------- import / backup ----------
+  reimportExcel(file){ const rd=new FileReader(); rd.onload=(e)=>{ try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+      let added=0,updated=0,errors=[]; const seen={};
+      const parsed=[];
+      wb.SheetNames.forEach(sn=>{ const section=this.SECTIONS.find(x=>sn.trim().toUpperCase()===x.toUpperCase()); if(!section) return;
+        const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,blankrows:false});
+        rows.forEach(r=>{ if(typeof r[0]==='number'&&typeof r[1]==='number'){ const roll=String(r[1]); const name=String(r[2]||'').trim();
+          if(!name){ errors.push('Missing name for roll '+roll); return; }
+          if(seen[roll]){ errors.push('Duplicate roll in file: '+roll); return; } seen[roll]=1;
+          let type='Regular'; if(/branch change/i.test(name))type='Branch Change'; else if(/lateral entry/i.test(name))type='Lateral Entry';
+          parsed.push({roll,name,section,type,serial:r[0]}); } }); });
+      if(!parsed.length){ this.toast('No valid student rows found. Sheets must be named CS-2 / CS-3.','error'); return; }
+      this.commit(d=>{ parsed.forEach(p=>{ const ex=d.students.find(s=>s.roll===p.roll); if(ex){ Object.assign(ex,{name:p.name,section:p.section,admissionType:p.type,serial:p.serial}); updated++; }
+        else { d.students.push({id:p.roll,roll:p.roll,name:p.name,section:p.section,serial:p.serial,admissionType:p.type,active:true}); added++; } }); },
+        {action:'REIMPORT',table:'Students',detail:added+' added, '+updated+' updated'+(errors.length?', '+errors.length+' issues':'')});
+      this.setState({stu:Object.assign({},this.state.stu,{importResult:{added,updated,errors}})});
+      this.toast('Import complete — '+added+' added, '+updated+' updated'+(errors.length?', '+errors.length+' skipped':''));
+    }catch(err){ this.toast('Invalid Excel file: '+err.message,'error'); } }; rd.readAsArrayBuffer(file); }
+
+  backup(){ const blob=new Blob([JSON.stringify(this.state.data,null,2)],{type:'application/json'}); this.dl(blob,'AKGEC_backup_'+this.today()+'.json'); this.toast('Backup downloaded'); }
+  restore(file){ const rd=new FileReader(); rd.onload=(e)=>{ try{ const d=JSON.parse(e.target.result);
+    if(!d.students||!d.sessions){ this.toast('Invalid backup file','error'); return; }
+    this.confirm({title:'Restore backup?',lines:['This replaces all current data with the backup ('+d.students.length+' students, '+d.sessions.length+' sessions).'],okLabel:'Restore',danger:true,cancelLabel:'Cancel',
+      onOk:()=>{ if(!d.audit)d.audit=[]; if(!d.followups)d.followups=[]; this.persist(d); this.setState({data:d,confirm:null,ta:this.freshTA(d)}); this.toast('Backup restored'); }}); }catch(err){ this.toast('Could not read backup: '+err.message,'error'); } }; rd.readAsText(file); }
+  resetSeed(){ this.confirm({title:'Reset to workbook data?',lines:['Deletes all recorded attendance and re-imports the original workbook students & sample sessions.'],okLabel:'Reset',danger:true,cancelLabel:'Cancel',
+    onOk:()=>{ localStorage.removeItem(this.KEY); this.setState({confirm:null}); this.loadData(); this.toast('Reset to original workbook data'); }}); }
+
+  dl(blob,name){ const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1500); }
+
+  // ---------- EXCEL EXPORT (ExcelJS) ----------
+  async ensureXL(){ let n=0; while(!window.ExcelJS&&n<60){ await new Promise(r=>setTimeout(r,100)); n++; } if(!window.ExcelJS) throw new Error('Excel engine not loaded'); return window.ExcelJS; }
+  argb(hex){ return 'FF'+hex.replace('#',''); }
+  fillFor(v){ if(v==='P')return this.argb(this.C.Pbg); if(v==='A')return this.argb(this.C.Abg); if(v==='PC')return this.argb(this.C.PCbg); return null; }
+  fontFor(v){ if(v==='P')return this.argb(this.C.Pln); if(v==='A')return this.argb(this.C.Aln); if(v==='PC')return this.argb(this.C.PCln); return null; }
+  border(){ return {top:{style:'thin',color:{argb:'FFCBD5E1'}},bottom:{style:'thin',color:{argb:'FFCBD5E1'}},left:{style:'thin',color:{argb:'FFCBD5E1'}},right:{style:'thin',color:{argb:'FFCBD5E1'}}}; }
+  styleHeaderRow(row){ row.eachCell(c=>{ c.fill={type:'pattern',pattern:'solid',fgColor:{argb:this.argb(this.C.navy)}}; c.font={bold:true,color:{argb:'FFFFFFFF'},size:10}; c.alignment={vertical:'middle',horizontal:'center',wrapText:true}; c.border=this.border(); }); }
+  titleBlock(ws,cols,lines){ lines.forEach((ln,i)=>{ ws.mergeCells(1+i,1,1+i,cols); const c=ws.getCell(1+i,1); c.value=ln.t; c.font={bold:ln.b,size:ln.s||10,color:{argb:ln.c||'FF12284B'}}; c.alignment={horizontal:'center'}; }); return lines.length; }
+
+  async exportDateWise(subjectCode,section){ try{ this.setState({busy:true});
+    const XL=await this.ensureXL(); const wb=new XL.Workbook(); wb.creator='AKGEC Attendance Manager';
+    const ws=wb.addWorksheet('Attendance',{views:[{state:'frozen',xSplit:4,ySplit:6}]});
+    const sess=this.sessionsFor(subjectCode,section,true);
+    const studs=this.studentsIn(section,true);
+    const dateCols=sess.map(s=>({s,label:this.fmtDateShort(s.date)+(s.period?' – '+s.period:'')}));
+    const top=this.titleBlock(ws,4+dateCols.length+5,[
+      {t:this.INST.name,b:true,s:12},{t:this.INST.dept,b:false,s:10},
+      {t:'Date-wise Attendance · '+this.subjLabel(subjectCode)+' · Section '+section,b:true,s:10,c:'FF1D4ED8'},
+      {t:'Session '+this.INST.session+' · '+this.INST.sem+' · Faculty: '+this.INST.faculty+'   |   Generated '+this.fmtTs(this.now()),b:false,s:9,c:'FF64748B'}]);
+    const hr=top+1;
+    const header=['Sl. No.','University Roll No.','Student Name','Section',...dateCols.map(d=>d.label),'Total P','Total PC','Total Present','Total A','Attendance %'];
+    const headRow=ws.getRow(hr); headRow.values=header; headRow.height=30; this.styleHeaderRow(headRow);
+    studs.forEach((st,i)=>{ const rIdx=hr+1+i; const row=ws.getRow(rIdx); const vals=[st.serial,st.roll,st.name,st.section];
+      const marks=dateCols.map(d=>{ const r=this.recsOf(d.s.id).find(r=>r.studentId===st.id); return r?r.status:''; });
+      vals.push(...marks);
+      const firstMarkCol=5, lastMarkCol=4+dateCols.length;
+      const L=n=>ws.getColumn(n).letter;
+      const pF={formula:`COUNTIF(${L(firstMarkCol)}${rIdx}:${L(lastMarkCol)}${rIdx},"P")`};
+      const pcF={formula:`COUNTIF(${L(firstMarkCol)}${rIdx}:${L(lastMarkCol)}${rIdx},"PC")`};
+      const presCol=4+dateCols.length+3, aCol=4+dateCols.length+4;
+      vals.push(pF,pcF,{formula:`${L(4+dateCols.length+1)}${rIdx}+${L(4+dateCols.length+2)}${rIdx}`},{formula:`COUNTIF(${L(firstMarkCol)}${rIdx}:${L(lastMarkCol)}${rIdx},"A")`},
+        {formula:`IF((${L(presCol)}${rIdx}+${L(aCol)}${rIdx})=0,0,${L(presCol)}${rIdx}/(${L(presCol)}${rIdx}+${L(aCol)}${rIdx}))`});
+      row.values=vals;
+      row.eachCell({includeEmpty:true},(c,cn)=>{ c.border=this.border(); c.font={size:9}; if(cn>=firstMarkCol) c.alignment={horizontal:'center'}; });
+      marks.forEach((v,k)=>{ const c=row.getCell(firstMarkCol+k); const f=this.fillFor(v); if(f){ c.fill={type:'pattern',pattern:'solid',fgColor:{argb:f}}; c.font={size:9,bold:true,color:{argb:this.fontFor(v)}}; } });
+      row.getCell(header.length).numFmt='0.00%';
+    });
+    ws.getColumn(1).width=6; ws.getColumn(2).width=17; ws.getColumn(3).width=30; ws.getColumn(4).width=8;
+    for(let k=0;k<dateCols.length;k++) ws.getColumn(5+k).width=12;
+    for(let k=0;k<5;k++) ws.getColumn(5+dateCols.length+k).width=12;
+    ws.autoFilter={from:{row:hr,column:1},to:{row:hr,column:header.length}};
+    await this.download(wb,'Attendance_'+section+'_'+subjectCode+'_datewise.xlsx');
+  }catch(e){ this.toast('Export failed: '+e.message,'error'); } finally{ this.setState({busy:false}); } }
+
+  async exportSession(sessionId){ try{ this.setState({busy:true}); const XL=await this.ensureXL();
+    const s=this.state.data.sessions.find(x=>x.id===sessionId); const wb=new XL.Workbook();
+    const ws=wb.addWorksheet('Attendance'); const cols=6;
+    const top=this.titleBlock(ws,cols,[{t:this.INST.name,b:true,s:12},{t:this.INST.dept,b:false,s:10},
+      {t:this.subjLabel(s.subjectCode),b:true,s:11,c:'FF1D4ED8'},
+      {t:'Section '+s.section+'  ·  '+this.fmtDate(s.date)+(s.period?'  ·  '+s.period:'')+(s.start?'  ·  '+s.start+'–'+s.end:''),b:true,s:10},
+      {t:'Session '+this.INST.session+'  ·  '+this.INST.sem+'  ·  Faculty: '+this.INST.faculty,b:false,s:9,c:'FF64748B'}]);
+    const hr=top+1; const header=['Sl. No.','University Roll No.','Student Name','Section','Status','Remarks'];
+    const headRow=ws.getRow(hr); headRow.values=header; headRow.height=24; this.styleHeaderRow(headRow);
+    const studs=this.studentsIn(s.section,true); let P=0,PC=0,A=0;
+    studs.forEach((st,i)=>{ const r=this.recsOf(s.id).find(r=>r.studentId===st.id); const v=r?r.status:''; if(v==='P')P++;else if(v==='PC')PC++;else if(v==='A')A++;
+      const row=ws.getRow(hr+1+i); row.values=[st.serial,st.roll,st.name,st.section,v,r?r.remarks:''];
+      row.eachCell({includeEmpty:true},c=>{c.border=this.border();c.font={size:9};}); const c=row.getCell(5); c.alignment={horizontal:'center'}; const f=this.fillFor(v); if(f){c.fill={type:'pattern',pattern:'solid',fgColor:{argb:f}};c.font={size:9,bold:true,color:{argb:this.fontFor(v)}};} });
+    const sumR=hr+1+studs.length+1; ws.mergeCells(sumR,1,sumR,6); ws.getCell(sumR,1).value='SUMMARY'; ws.getCell(sumR,1).font={bold:true,size:10};
+    const rows2=[['Total Students',studs.length],['Present (P)',P],['Present in College (PC)',PC],['Total Present (P+PC)',P+PC],['Absent (A)',A],['Attendance %',this.pct(P+PC,studs.length).toFixed(2)+'%']];
+    rows2.forEach((rr,i)=>{ const r=ws.getRow(sumR+1+i); r.getCell(1).value=rr[0]; r.getCell(2).value=rr[1]; r.getCell(1).font={size:9,bold:true}; r.getCell(2).font={size:9}; });
+    const sigR=sumR+rows2.length+3; ws.getCell(sigR,4).value='Signature of Faculty:'; ws.getCell(sigR,4).font={size:9,bold:true};
+    ws.getColumn(1).width=6;ws.getColumn(2).width=17;ws.getColumn(3).width=32;ws.getColumn(4).width=8;ws.getColumn(5).width=10;ws.getColumn(6).width=24;
+    await this.download(wb,'Attendance_'+s.section+'_'+s.subjectCode+'_'+s.date+(s.period?'_'+s.period:'')+'.xlsx');
+  }catch(e){ this.toast('Export failed: '+e.message,'error'); } finally{ this.setState({busy:false}); } }
+
+  buildSummarySheet(wb,section,subjectCode){ const ws=wb.addWorksheet('Summary'); const studs=this.studentsIn(section,true);
+    const header=['Sl.','Roll No.','Name','Conducted','P','PC','Present','A','Attendance %'];
+    const hr=1; ws.getRow(hr).values=header; this.styleHeaderRow(ws.getRow(hr));
+    studs.forEach((st,i)=>{ const s=this.studentSubjectStats(st.id,subjectCode); const row=ws.getRow(hr+1+i);
+      row.values=[st.serial,st.roll,st.name,s.conducted,s.P,s.PC,s.present,s.A,s.pct.toFixed(2)+'%'];
+      row.eachCell(c=>{c.border=this.border();c.font={size:9};}); if(s.pct<75){ row.getCell(9).font={size:9,bold:true,color:{argb:this.argb(this.C.A)}}; } });
+    ws.getColumn(1).width=5;ws.getColumn(2).width=17;ws.getColumn(3).width=30;[4,5,6,7,8,9].forEach(n=>ws.getColumn(n).width=11); ws.views=[{state:'frozen',ySplit:1}]; return ws; }
+
+  async exportRegister(section,subjectCode){ try{ this.setState({busy:true}); const XL=await this.ensureXL(); const wb=new XL.Workbook();
+    // Register (date-wise) reuse builder inline via a temp: simpler = call full builder on new wb
+    await this._registerInto(wb,section,subjectCode);
+    await this.download(wb,'Attendance_'+section+'_'+subjectCode+'_Register.xlsx');
+  }catch(e){ this.toast('Export failed: '+e.message,'error'); } finally{ this.setState({busy:false}); } }
+  async _registerInto(wb,section,subjectCode){
+    // Register sheet
+    const ws=wb.addWorksheet('Register',{views:[{state:'frozen',xSplit:3,ySplit:1}]});
+    const sess=this.sessionsFor(subjectCode,section,true); const studs=this.studentsIn(section,true);
+    const header=['Sl.','Roll No.','Name',...sess.map(s=>this.fmtDateShort(s.date)+(s.period?' '+s.period:'')),'Present','A','%'];
+    ws.getRow(1).values=header; ws.getRow(1).height=28; this.styleHeaderRow(ws.getRow(1));
+    studs.forEach((st,i)=>{ const marks=sess.map(s=>{const r=this.recsOf(s.id).find(r=>r.studentId===st.id);return r?r.status:'';});
+      const P=marks.filter(m=>m==='P'||m==='PC').length, A=marks.filter(m=>m==='A').length; const row=ws.getRow(2+i);
+      row.values=[st.serial,st.roll,st.name,...marks,P,A,(P+A?(P/(P+A)*100):0).toFixed(1)+'%'];
+      row.eachCell({includeEmpty:true},(c,cn)=>{c.border=this.border();c.font={size:9};if(cn>3)c.alignment={horizontal:'center'};});
+      marks.forEach((v,k)=>{const c=row.getCell(4+k);const f=this.fillFor(v);if(f){c.fill={type:'pattern',pattern:'solid',fgColor:{argb:f}};c.font={size:9,bold:true,color:{argb:this.fontFor(v)}};}}); });
+    ws.getColumn(1).width=5;ws.getColumn(2).width=17;ws.getColumn(3).width=28; for(let k=0;k<sess.length;k++)ws.getColumn(4+k).width=9;
+    // Summary
+    this.buildSummarySheet(wb,section,subjectCode);
+    // Below threshold
+    const wt=wb.addWorksheet('Below 75%'); wt.getRow(1).values=['Roll No.','Name','Conducted','Present','A','%','Shortage %']; this.styleHeaderRow(wt.getRow(1));
+    let ri=2; studs.forEach(st=>{ const s=this.studentSubjectStats(st.id,subjectCode); if(s.conducted>0&&s.pct<75){ const row=wt.getRow(ri++); row.values=[st.roll,st.name,s.conducted,s.present,s.A,s.pct.toFixed(2)+'%',(75-s.pct).toFixed(2)+'%']; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); } });
+    wt.getColumn(1).width=17;wt.getColumn(2).width=30;[3,4,5,6,7].forEach(n=>wt.getColumn(n).width=12);
+    // Absent last two
+    const wa=wb.addWorksheet('Absent Last 2'); wa.getRow(1).values=['Roll No.','Name','1st Absence','2nd Absence','%','Follow-up']; this.styleHeaderRow(wa.getRow(1));
+    const al=this.absentLastTwo(subjectCode,section); let ai=2; if(!al.insufficient) al.list.forEach(x=>{ const row=wa.getRow(ai++); row.values=[x.st.roll,x.st.name,this.fmtDateShort(x.first),this.fmtDateShort(x.second),x.stats.pct.toFixed(2)+'%',x.followup]; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); });
+    wa.getColumn(1).width=17;wa.getColumn(2).width=30;[3,4,5,6].forEach(n=>wa.getColumn(n).width=14);
+    // Master list
+    const wm=wb.addWorksheet('Student Master'); wm.getRow(1).values=['Sl.','Roll No.','Name','Section','Admission Type','Status']; this.styleHeaderRow(wm.getRow(1));
+    studs.forEach((st,i)=>{ const row=wm.getRow(2+i); row.values=[st.serial,st.roll,st.name,st.section,st.admissionType,st.active?'Active':'Inactive']; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); });
+    wm.getColumn(1).width=5;wm.getColumn(2).width=17;wm.getColumn(3).width=30;wm.getColumn(4).width=8;wm.getColumn(5).width=16;wm.getColumn(6).width=10;
+  }
+
+  async exportCombined(){ try{ this.setState({busy:true}); const XL=await this.ensureXL(); const wb=new XL.Workbook();
+    this.SECTIONS.forEach(sec=>this.SUBJECTS.forEach(su=>{ this.buildSummarySheet(wb,sec,su.code).name=sec+' '+su.code; }));
+    // rename sheets
+    wb.worksheets.forEach((ws,i)=>{ const sec=this.SECTIONS[Math.floor(i/2)]; const su=this.SUBJECTS[i%2]; ws.name=(sec+' '+su.name).slice(0,31); });
+    // low attendance summary
+    const wl=wb.addWorksheet('Low Attendance'); wl.getRow(1).values=['Roll No.','Name','Section','Subject','Conducted','Present','A','%']; this.styleHeaderRow(wl.getRow(1)); let li=2;
+    this.SECTIONS.forEach(sec=>this.SUBJECTS.forEach(su=>{ this.studentsIn(sec,true).forEach(st=>{ const s=this.studentSubjectStats(st.id,su.code); if(s.conducted>0&&s.pct<75){ const row=wl.getRow(li++); row.values=[st.roll,st.name,sec,su.name,s.conducted,s.present,s.A,s.pct.toFixed(2)+'%']; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); } }); }));
+    wl.getColumn(1).width=17;wl.getColumn(2).width=28;wl.getColumn(4).width=20;[3,5,6,7,8].forEach(n=>wl.getColumn(n).width=11);
+    // consecutive absence
+    const wc=wb.addWorksheet('Consecutive Absence'); wc.getRow(1).values=['Roll No.','Name','Section','Subject','1st Absence','2nd Absence','%','Follow-up']; this.styleHeaderRow(wc.getRow(1)); let ci=2;
+    this.SECTIONS.forEach(sec=>this.SUBJECTS.forEach(su=>{ const al=this.absentLastTwo(su.code,sec); if(!al.insufficient) al.list.forEach(x=>{ const row=wc.getRow(ci++); row.values=[x.st.roll,x.st.name,sec,su.name,this.fmtDateShort(x.first),this.fmtDateShort(x.second),x.stats.pct.toFixed(2)+'%',x.followup]; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); }); }));
+    wc.getColumn(1).width=17;wc.getColumn(2).width=28;wc.getColumn(4).width=20;[3,5,6,7,8].forEach(n=>wc.getColumn(n).width=13);
+    await this.download(wb,'AKGEC_Attendance_Combined_'+this.today()+'.xlsx');
+  }catch(e){ this.toast('Export failed: '+e.message,'error'); } finally{ this.setState({busy:false}); } }
+
+  async download(wb,name){ const buf=await wb.xlsx.writeBuffer(); this.dl(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name); this.toast('Exported '+name); }
+
+  // ======================= RENDER =======================
+  renderVals(){ if(!this.state.data) return {app:this.rLoading()}; return {app:this.rApp()}; }
+  h(){ return React.createElement.apply(null,arguments); }
+
+  rLoading(){ const h=React.createElement; return h('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',height:'100vh',flexDirection:'column',gap:16,color:this.C.mut}},
+    h('div',{style:{width:36,height:36,border:'3px solid '+this.C.line,borderTopColor:this.C.primary,borderRadius:'50%',animation:'spin .8s linear infinite'}}),
+    h('div',{style:{fontSize:13}},'Loading attendance data…')); }
+
+  navItems(){ return [['dashboard','Dashboard'],['take','Take Attendance'],['history','Attendance History'],['absent2','Absent · Last 2 Classes'],['reports','Student Reports'],['low','Low-Attendance Report'],['export','Export to Excel'],['students','Student Management'],['settings','Settings & Backup']]; }
+  icon(name,size){ const h=React.createElement; const s=size||16; const P={ dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z', take:'M9 11l3 3 8-8M4 12v7a1 1 0 001 1h14', history:'M3 3v5h5M3.05 13a9 9 0 106-9.7L3 8m9-1v5l3 2', absent2:'M12 9v4m0 4h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L14 3.9a2 2 0 00-3.4 0z', reports:'M20 21v-2a4 4 0 00-3-3.87M9 21H4v-2a4 4 0 013-3.87M12 11a4 4 0 100-8 4 4 0 000 8z', low:'M23 18l-9.5-9.5-5 5L1 6M17 18h6v-6', export:'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3', students:'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75', settings:'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z' };
+    return h('svg',{width:s,height:s,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:P[name]||P.dashboard})); }
+
+  rApp(){ const h=React.createElement; const {mobile,screen}=this.state;
+    const content=h('div',{style:{flex:1,minWidth:0,display:'flex',flexDirection:'column',height:'100vh',overflow:'hidden'}}, this.rTopbar(), h('div',{style:{flex:1,overflow:'auto',padding:mobile?'16px 14px 84px':'22px 26px'}}, this.rScreen()));
+    return h('div',{style:{display:'flex',height:'100vh',background:this.C.bg}},
+      mobile?null:this.rSidebar(), content,
+      mobile?this.rBottomNav():null,
+      this.state.toast?this.rToast():null,
+      this.state.confirm?this.rConfirm():null,
+      this.state.busy?this.rBusy():null); }
+
+  rSidebar(){ const h=React.createElement; const {screen}=this.state;
+    return h('div',{style:{width:236,flexShrink:0,background:this.C.navy,color:'#fff',display:'flex',flexDirection:'column',height:'100vh'}},
+      h('div',{style:{padding:'18px 18px 16px',borderBottom:'1px solid rgba(255,255,255,.08)'}},
+        h('div',{style:{display:'flex',alignItems:'center',gap:10}},
+          h('div',{style:{width:38,height:38,borderRadius:9,background:'#fff',color:this.C.navy,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:15,flexShrink:0}},'AK'),
+          h('div',{},h('div',{style:{fontWeight:700,fontSize:14,lineHeight:1.15}},'AKGEC'),h('div',{style:{fontSize:10.5,color:'rgba(255,255,255,.6)'}},'Attendance Manager'))),
+      ),
+      h('div',{style:{flex:1,overflowY:'auto',padding:'10px 10px'}},
+        this.navItems().map(([id,label])=>{ const active=screen===id;
+          const alerts=id==='absent2'?this.dashboardAbsentCount():0;
+          return h('button',{key:id,onClick:()=>this.nav(id),style:{width:'100%',display:'flex',alignItems:'center',gap:11,padding:'9px 11px',marginBottom:2,borderRadius:8,border:'none',textAlign:'left',
+            background:active?this.C.primary:'transparent',color:active?'#fff':'rgba(255,255,255,.72)',fontSize:12.5,fontWeight:active?600:500,transition:'background .12s'},
+            onMouseEnter:e=>{if(!active)e.currentTarget.style.background='rgba(255,255,255,.06)';},onMouseLeave:e=>{if(!active)e.currentTarget.style.background='transparent';}},
+            h('span',{style:{opacity:active?1:.85,display:'flex'}},this.icon(id,16)), h('span',{style:{flex:1}},label),
+            alerts>0?h('span',{style:{background:this.C.A,color:'#fff',fontSize:10,fontWeight:700,borderRadius:10,padding:'1px 7px'}},alerts):null); })),
+      h('div',{style:{padding:'12px 16px',borderTop:'1px solid rgba(255,255,255,.08)',fontSize:10.5,color:'rgba(255,255,255,.55)',lineHeight:1.5}},
+        h('div',{style:{fontWeight:600,color:'rgba(255,255,255,.8)'}},this.INST.faculty),
+        h('div',{},'Dept. of CSE · '+this.INST.sem),
+        h('div',{},'Session '+this.INST.session))); }
+
+  rBottomNav(){ const h=React.createElement; const {screen}=this.state; const items=[['dashboard','Home'],['take','Attend'],['history','History'],['reports','Reports'],['settings','More']];
+    return h('div',{style:{position:'fixed',bottom:0,left:0,right:0,height:64,background:this.C.navy,display:'flex',zIndex:50,boxShadow:'0 -2px 12px rgba(0,0,0,.2)'}},
+      items.map(([id,label])=>{ const active=screen===id; return h('button',{key:id,onClick:()=>this.nav(id),style:{flex:1,border:'none',background:'transparent',color:active?'#fff':'rgba(255,255,255,.6)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:3,fontSize:10,fontWeight:active?600:500}},
+        this.icon(id,19),label); })); }
+
+  rTopbar(){ const h=React.createElement; const titles={dashboard:'Dashboard',take:'Take Attendance',history:'Attendance History',absent2:'Absent in Last Two Classes',reports:'Student Attendance Report',low:'Low-Attendance Report',export:'Export to Excel',students:'Student Management',settings:'Settings & Backup'};
+    return h('div',{style:{flexShrink:0,background:this.C.panel,borderBottom:'1px solid '+this.C.line,padding:this.state.mobile?'12px 14px':'14px 26px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}},
+      h('div',{style:{minWidth:0}},
+        this.state.mobile?h('div',{style:{fontWeight:700,fontSize:11,color:this.C.primary,letterSpacing:.3}},'AKGEC ATTENDANCE'):null,
+        h('div',{style:{fontWeight:700,fontSize:this.state.mobile?16:19,color:this.C.navy}},titles[this.state.screen]),
+        h('div',{style:{fontSize:11.5,color:this.C.mut,marginTop:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},this.INST.dept+' · '+this.INST.sem)),
+      this.state.mobile?null:h('div',{style:{textAlign:'right',flexShrink:0}},
+        h('div',{style:{fontSize:12.5,fontWeight:600,color:this.C.text}},this.fmtDate(this.today())),
+        h('div',{style:{fontSize:11,color:this.C.mut}},'Faculty: '+this.INST.faculty))); }
+
+  rScreen(){ switch(this.state.screen){ case 'dashboard':return this.rDashboard(); case 'take':return this.rTake(); case 'history':return this.rHistory(); case 'absent2':return this.rAbsent2(); case 'reports':return this.rReports(); case 'low':return this.rLow(); case 'export':return this.rExport(); case 'students':return this.rStudents(); case 'settings':return this.rSettings(); default:return null; } }
+
+  // ---- shared UI helpers ----
+  card(children,style){ const h=React.createElement; return h('div',{style:Object.assign({background:this.C.panel,border:'1px solid '+this.C.line,borderRadius:12,padding:16},style)},children); }
+  label(t){ return React.createElement('div',{style:{fontSize:11,fontWeight:600,color:this.C.mut,textTransform:'uppercase',letterSpacing:.4,marginBottom:6}},t); }
+  select(value,onChange,opts,style){ const h=React.createElement; return h('select',{value,onChange:e=>onChange(e.target.value),style:Object.assign({padding:'9px 11px',borderRadius:8,border:'1px solid '+this.C.line,background:'#fff',fontSize:13,color:this.C.text,minWidth:120},style)},
+    opts.map(o=>h('option',{key:o.v,value:o.v},o.l))); }
+  input(props){ const h=React.createElement; return h('input',Object.assign({style:Object.assign({padding:'9px 11px',borderRadius:8,border:'1px solid '+this.C.line,fontSize:13,color:this.C.text},props.style)},props,{style:Object.assign({padding:'9px 11px',borderRadius:8,border:'1px solid '+this.C.line,fontSize:13,color:this.C.text},props.style)})); }
+  btn(label,onClick,variant,style){ const h=React.createElement; const V={primary:{background:this.C.primary,color:'#fff',border:'1px solid '+this.C.primary},
+    ghost:{background:'#fff',color:this.C.text,border:'1px solid '+this.C.line}, dark:{background:this.C.navy,color:'#fff',border:'1px solid '+this.C.navy},
+    danger:{background:'#fff',color:this.C.A,border:'1px solid '+this.C.Abg}, green:{background:this.C.P,color:'#fff',border:'1px solid '+this.C.P}};
+    return h('button',{onClick,style:Object.assign({padding:'9px 14px',borderRadius:8,fontSize:12.5,fontWeight:600,whiteSpace:'nowrap'},V[variant||'ghost'],style)},label); }
+  pill(text,fg,bg){ return React.createElement('span',{style:{display:'inline-flex',alignItems:'center',padding:'2px 9px',borderRadius:20,fontSize:11,fontWeight:700,color:fg,background:bg}},text); }
+  statusPill(v){ if(v==='P')return this.pill('P',this.C.Pln,this.C.Pbg); if(v==='A')return this.pill('A',this.C.Aln,this.C.Abg); if(v==='PC')return this.pill('PC',this.C.PCln,this.C.PCbg); return this.pill('—',this.C.mut,this.C.line2); }
+
+  // ---- DASHBOARD ----
+  statCard(label,value,sub,accent,onClick){ const h=React.createElement; return h('div',{onClick,style:{background:this.C.panel,border:'1px solid '+this.C.line,borderRadius:12,padding:'15px 16px',cursor:onClick?'pointer':'default',position:'relative',overflow:'hidden'}},
+    h('div',{style:{position:'absolute',left:0,top:0,bottom:0,width:4,background:accent||this.C.primary}}),
+    h('div',{style:{fontSize:11,color:this.C.mut,fontWeight:600,textTransform:'uppercase',letterSpacing:.3}},label),
+    h('div',{style:{fontSize:26,fontWeight:700,color:this.C.navy,marginTop:4,fontFamily:"'IBM Plex Mono',monospace"}},value),
+    sub?h('div',{style:{fontSize:11,color:this.C.mut,marginTop:2}},sub):null); }
+
+  rDashboard(){ const h=React.createElement; const d=this.state.data; const saved=this.savedSessions();
+    const todayS=saved.filter(s=>s.date===this.today());
+    let allP=0,allTot=0; saved.forEach(s=>{ const r=this.recsOf(s.id); const p=r.filter(x=>x.status!=='A').length; allP+=p; allTot+=r.length; });
+    const avg=this.pct(allP,allTot);
+    const below75=new Set(); this.SECTIONS.forEach(sec=>this.SUBJECTS.forEach(su=>this.studentsIn(sec).forEach(st=>{const s=this.studentSubjectStats(st.id,su.code);if(s.conducted>0&&s.pct<75)below75.add(st.id+su.code);})));
+    const absCount=this.dashboardAbsentCount();
+    const activeStudents=d.students.filter(s=>s.active).length;
+    const gridCols=this.state.mobile?'repeat(2,1fr)':'repeat(4,1fr)';
+    // recent sessions
+    const recent=saved.slice().sort((a,b)=> b.date.localeCompare(a.date)||(b.updatedAt||'').localeCompare(a.updatedAt||'')).slice(0,6);
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:16}},
+      absCount>0?h('div',{onClick:()=>this.nav('absent2'),style:{cursor:'pointer',display:'flex',alignItems:'center',gap:12,padding:'12px 16px',borderRadius:10,background:this.C.Abg,border:'1px solid #fecaca',color:this.C.Aln}},
+        h('span',{style:{display:'flex'}},this.icon('absent2',18)),
+        h('span',{style:{fontSize:13,fontWeight:600}},'Students absent in the last two consecutive classes: '+absCount),
+        h('span',{style:{marginLeft:'auto',fontSize:12,fontWeight:700}},'Review →')):null,
+      h('div',{style:{display:'grid',gridTemplateColumns:gridCols,gap:12}},
+        this.statCard('Classes Today',todayS.length,'of '+saved.length+' total',this.C.primary,()=>this.nav('history')),
+        this.statCard('Total Classes',saved.length,'sessions recorded',this.C.navy,()=>this.nav('history')),
+        this.statCard('Avg Attendance',avg.toFixed(1)+'%','across all sessions',avg>=75?this.C.P:this.C.PC),
+        this.statCard('Total Students',activeStudents,'active · '+d.students.length+' total',this.C.blue,()=>this.nav('students')),
+        this.statCard('Below 75%',below75.size,'subject-wise flags',this.C.A,()=>this.nav('low')),
+        this.statCard('Absent Last 2',absCount,'consecutive absentees',this.C.A,()=>this.nav('absent2')),
+        this.statCard('Draft Sessions',d.sessions.filter(s=>s.status==='draft').length,'pending save',this.C.PC,()=>this.nav('history')),
+        this.statCard('Follow-ups',d.followups.filter(f=>f.status&&f.status!=='Resolved').length,'open cases',this.C.PC)),
+      h('div',{style:{display:'grid',gridTemplateColumns:this.state.mobile?'1fr':'1fr 1fr',gap:16}},
+        this.card([this.label('Section-wise Attendance %'),this.barChart(this.SECTIONS.map(sec=>{ let p=0,t=0; saved.filter(s=>s.section===sec).forEach(s=>{const r=this.recsOf(s.id);p+=r.filter(x=>x.status!=='A').length;t+=r.length;}); return {label:sec,value:this.pct(p,t)}; }))]),
+        this.card([this.label('Subject-wise Attendance %'),this.barChart(this.SUBJECTS.map(su=>{ let p=0,t=0; saved.filter(s=>s.subjectCode===su.code).forEach(s=>{const r=this.recsOf(s.id);p+=r.filter(x=>x.status!=='A').length;t+=r.length;}); return {label:su.code,value:this.pct(p,t)}; }))]),
+        this.card([this.label('Present vs Absent (all records)'),this.donut(allP,allTot-allP)]),
+        this.card([this.label('Lowest Attendance Students'),this.lowestChart()])),
+      this.card([h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}},this.label('Recent Attendance Sessions'),this.btn('View all →',()=>this.nav('history'),'ghost',{padding:'5px 10px',fontSize:11.5})),
+        this.sessionTable(recent,true)])); }
+
+  barChart(data){ const h=React.createElement; const max=100; const H=150;
+    return h('div',{style:{display:'flex',alignItems:'flex-end',gap:18,height:H+30,padding:'12px 4px 0'}},
+      data.map((d,i)=>{ const bh=Math.max(2,(d.value/max)*H); const col=d.value>=75?this.C.P:d.value>=60?this.C.PC:this.C.A;
+        return h('div',{key:i,style:{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:6}},
+          h('div',{style:{fontSize:12,fontWeight:700,color:this.C.navy,fontFamily:"'IBM Plex Mono',monospace"}},d.value.toFixed(1)+'%'),
+          h('div',{style:{width:'100%',maxWidth:64,height:bh,background:col,borderRadius:'6px 6px 0 0',transition:'height .3s'}}),
+          h('div',{style:{fontSize:11.5,color:this.C.mut,fontWeight:600}},d.label)); })); }
+  donut(present,absent){ const h=React.createElement; const total=present+absent||1; const pp=present/total; const r=54,c=2*Math.PI*r; const off=c*(1-pp);
+    return h('div',{style:{display:'flex',alignItems:'center',gap:20,padding:'8px 4px'}},
+      h('svg',{width:140,height:140,viewBox:'0 0 140 140'},
+        h('circle',{cx:70,cy:70,r,fill:'none',stroke:this.C.Abg,strokeWidth:20}),
+        h('circle',{cx:70,cy:70,r,fill:'none',stroke:this.C.P,strokeWidth:20,strokeDasharray:c,strokeDashoffset:off,strokeLinecap:'round',transform:'rotate(-90 70 70)'}),
+        h('text',{x:70,y:66,textAnchor:'middle',fontSize:22,fontWeight:700,fill:this.C.navy,fontFamily:"'IBM Plex Mono',monospace"},(pp*100).toFixed(1)+'%'),
+        h('text',{x:70,y:84,textAnchor:'middle',fontSize:10,fill:this.C.mut},'Present')),
+      h('div',{style:{display:'flex',flexDirection:'column',gap:10}},
+        h('div',{style:{display:'flex',alignItems:'center',gap:8,fontSize:12.5}},h('span',{style:{width:12,height:12,borderRadius:3,background:this.C.P}}),'Present (P+PC): ',h('b',{},present)),
+        h('div',{style:{display:'flex',alignItems:'center',gap:8,fontSize:12.5}},h('span',{style:{width:12,height:12,borderRadius:3,background:this.C.A}}),'Absent (A): ',h('b',{},absent)),
+        h('div',{style:{fontSize:11,color:this.C.mut}},'Total marks: '+total))); }
+  lowestChart(){ const h=React.createElement; const arr=[]; this.SECTIONS.forEach(sec=>this.studentsIn(sec).forEach(st=>{const s=this.studentAllStats(st.id);if(s.conducted>0)arr.push({name:st.name.split('(')[0].trim(),pct:s.pct,sec});}));
+    arr.sort((a,b)=>a.pct-b.pct); const top=arr.slice(0,5);
+    if(!top.length) return h('div',{style:{color:this.C.mut,fontSize:12,padding:'20px 0'}},'No data yet.');
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:9,paddingTop:6}},
+      top.map((d,i)=>h('div',{key:i,style:{display:'flex',alignItems:'center',gap:10}},
+        h('div',{style:{width:120,fontSize:11.5,color:this.C.text,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},d.name),
+        h('div',{style:{flex:1,height:16,background:this.C.line2,borderRadius:4,overflow:'hidden'}},h('div',{style:{width:Math.max(3,d.pct)+'%',height:'100%',background:d.pct<75?this.C.A:this.C.PC}})),
+        h('div',{style:{width:52,textAlign:'right',fontSize:11.5,fontWeight:700,color:this.C.navy,fontFamily:"'IBM Plex Mono',monospace"}},d.pct.toFixed(1)+'%')))); }
+
+  sessionTable(sessions,compact){ const h=React.createElement; if(!sessions.length) return h('div',{style:{color:this.C.mut,fontSize:12.5,padding:'16px 0',textAlign:'center'}},'No sessions recorded yet.');
+    const th=(t,style)=>h('th',{style:Object.assign({textAlign:'left',padding:'8px 10px',fontSize:10.5,color:this.C.mut,textTransform:'uppercase',letterSpacing:.3,fontWeight:600,borderBottom:'1px solid '+this.C.line,whiteSpace:'nowrap'},style)},t);
+    return h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
+      h('thead',{},h('tr',{},th('Date'),th('Subject'),th('Sec'),th('Period'),th('P'),th('PC'),th('A'),th('%'),th('Status'),compact?null:th('Updated'),th('',{textAlign:'right'}))),
+      h('tbody',{},sessions.map(s=>{ const r=this.recsOf(s.id); const P=r.filter(x=>x.status==='P').length,PC=r.filter(x=>x.status==='PC').length,A=r.filter(x=>x.status==='A').length; const pct=this.pct(P+PC,r.length);
+        const td=(c,style)=>h('td',{style:Object.assign({padding:'8px 10px',borderBottom:'1px solid '+this.C.line2,whiteSpace:'nowrap'},style)},c);
+        return h('tr',{key:s.id,style:{}},
+          td(this.fmtDateShort(s.date)),td(h('span',{title:this.subjLabel(s.subjectCode)},this.subj(s.subjectCode).name),{maxWidth:150,overflow:'hidden',textOverflow:'ellipsis'}),td(s.section),td(s.period||'—'),
+          td(P),td(PC),td(A),td(h('b',{style:{color:pct<75?this.C.A:this.C.Pln}},pct.toFixed(1)+'%')),
+          td(s.status==='draft'?this.pill('Draft',this.C.PCln,this.C.PCbg):this.pill('Saved',this.C.Pln,this.C.Pbg)),
+          compact?null:td(this.fmtTs(s.updatedAt),{fontSize:11,color:this.C.mut}),
+          td(h('div',{style:{display:'flex',gap:6,justifyContent:'flex-end'}},
+            this.btn('Open',()=>this.loadSessionIntoTA(s.id),'ghost',{padding:'4px 9px',fontSize:11}),
+            this.btn('Excel',()=>this.exportSession(s.id),'ghost',{padding:'4px 9px',fontSize:11}),
+            this.btn('Del',()=>this.deleteSession(s.id),'danger',{padding:'4px 9px',fontSize:11})),{textAlign:'right'})); })))); }
+
+  // ---- TAKE ATTENDANCE ----
+  rTake(){ const h=React.createElement; const ta=this.state.ta; const sm=this.taSummary(); const list=this.taStudents(); const allStuds=this.studentsIn(ta.section);
+    const summaryBar=(sticky)=>h('div',{style:{display:'flex',flexWrap:'wrap',gap:this.state.mobile?8:14,alignItems:'center',padding:'11px 14px',background:this.C.navy,borderRadius:10,color:'#fff',position:sticky?'sticky':'static',top:0,zIndex:5,boxShadow:sticky?'0 2px 10px rgba(0,0,0,.15)':'none'}},
+      this.sumStat('Total',sm.total,'#fff'),this.sumStat('Present',sm.P,this.C.P),this.sumStat('PC',sm.PC,this.C.PC),this.sumStat('Total Present',sm.present,'#86efac'),this.sumStat('Absent',sm.A,this.C.A),this.sumStat('Unmarked',sm.unmarked,sm.unmarked?'#fca5a5':'#94a3b8'),
+      h('div',{style:{marginLeft:'auto',textAlign:'right'}},h('div',{style:{fontSize:22,fontWeight:700,fontFamily:"'IBM Plex Mono',monospace",color:sm.pct>=75?'#86efac':'#fcd34d'}},sm.pct.toFixed(2)+'%'),h('div',{style:{fontSize:10,color:'rgba(255,255,255,.6)'}},'Attendance')));
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      // selectors
+      this.card([
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:14,alignItems:'flex-end'}},
+          h('div',{},this.label('Step 1 · Date'),this.input({type:'date',value:ta.date,max:this.today(),onChange:e=>this.taSet({date:e.target.value})})),
+          h('div',{},this.label('Step 2 · Subject'),this.select(ta.subjectCode,v=>this.taSet({subjectCode:v}),this.SUBJECTS.map(s=>({v:s.code,l:s.name+' ('+s.code+')'})),{minWidth:220})),
+          h('div',{},this.label('Step 3 · Section'),this.select(ta.section,v=>this.taSet({section:v,cursor:-1}),this.SECTIONS.map(s=>({v:s,l:s})),{minWidth:100})),
+          h('div',{},this.label('Period'),this.select(ta.period,v=>this.taSet({period:v}),[{v:'',l:'—'},...['P1','P2','P3','P4','P5','P6','P7','P8'].map(p=>({v:p,l:p}))],{minWidth:80})),
+          h('div',{},this.label('Lecture #'),this.input({type:'text',value:ta.lecture,placeholder:'e.g. 12',onChange:e=>this.taSet({lecture:e.target.value}),style:{width:80}})),
+          h('div',{},this.label('Start'),this.input({type:'time',value:ta.start,onChange:e=>this.taSet({start:e.target.value}),style:{width:120}})),
+          h('div',{},this.label('End'),this.input({type:'time',value:ta.end,onChange:e=>this.taSet({end:e.target.value}),style:{width:120}}))),
+        h('div',{style:{display:'flex',alignItems:'center',gap:10,marginTop:12,paddingTop:12,borderTop:'1px solid '+this.C.line2,flexWrap:'wrap'}},
+          h('div',{style:{fontSize:13.5,fontWeight:600,color:this.C.navy}},this.fmtDate(ta.date)),
+          h('span',{style:{color:this.C.mut}},'·'),h('div',{style:{fontSize:13}},this.subjLabel(ta.subjectCode)),
+          h('span',{style:{color:this.C.mut}},'·'),this.pill('Section '+ta.section,this.C.primary,'#dbeafe'),
+          ta.editingId?this.pill(ta.draft?'Editing draft':'Editing saved record',this.C.PCln,this.C.PCbg):null,
+          ta.dirty?h('span',{style:{marginLeft:'auto',fontSize:11.5,color:this.C.PC,fontWeight:600}},'● Unsaved changes'):null)]),
+      // fast entry controls
+      this.card([this.label('Step 4 · Fast Entry'),
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:8}},
+          this.btn('✓ Mark All Present',()=>this.markAll('P'),'green',{}),
+          this.btn('Mark All Absent',()=>this.markAll('A'),'danger',{}),
+          this.btn('Clear All',()=>this.clearAll(),'ghost',{}),
+          this.btn('Copy Previous Class',()=>this.copyPrevious(),'ghost',{})),
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:8,marginTop:10,alignItems:'center'}},
+          this.input({type:'text',value:ta.search,placeholder:'Search by name or roll number…',onChange:e=>this.taSet({search:e.target.value},false),style:{flex:1,minWidth:180}}),
+          h('div',{style:{display:'flex',gap:4}},[['all','All'],['P','P'],['PC','PC'],['A','A']].map(([f,l])=>h('button',{key:f,onClick:()=>this.taSet({filter:f},false),style:{padding:'8px 12px',borderRadius:7,fontSize:12,fontWeight:600,border:'1px solid '+(ta.filter===f?this.C.primary:this.C.line),background:ta.filter===f?this.C.primary:'#fff',color:ta.filter===f?'#fff':this.C.text}},l)))),
+        h('div',{style:{fontSize:11,color:this.C.mut,marginTop:8}},'Keyboard: press ',h('b',{},'P'),', ',h('b',{},'A'),', or ',h('b',{},'C'),' (=PC) to mark the highlighted student and advance · ↑/↓ to move')]),
+      summaryBar(true),
+      // student table
+      this.card([this.rTakeTable(list,allStuds)],{padding:0,overflow:'hidden'}),
+      // action buttons
+      h('div',{style:{display:'flex',flexWrap:'wrap',gap:10,justifyContent:'flex-end',position:'sticky',bottom:0,background:this.C.bg,padding:'8px 0'}},
+        this.btn('Cancel Changes',()=>{ this.confirm({title:'Discard changes?',lines:['Reset all marks on this screen?'],okLabel:'Discard',danger:true,cancelLabel:'Keep',onOk:()=>{this.setState({confirm:null,ta:this.freshTA(this.state.data)});this.toast('Changes discarded');}}); },'ghost'),
+        ta.editingId?this.btn('Delete Record',()=>this.deleteSession(ta.editingId),'danger'):null,
+        this.btn('Save as Draft',()=>this.saveAttendance(true),'ghost'),
+        this.btn(ta.editingId?'Update Attendance':'Save Attendance',()=>this.saveAttendance(false),'primary',{padding:'11px 22px'}))); }
+
+  sumStat(label,value,color){ const h=React.createElement; return h('div',{style:{textAlign:'center',minWidth:52}},h('div',{style:{fontSize:19,fontWeight:700,fontFamily:"'IBM Plex Mono',monospace",color}},value),h('div',{style:{fontSize:10,color:'rgba(255,255,255,.65)'}},label)); }
+
+  rTakeTable(list,allStuds){ const h=React.createElement; const ta=this.state.ta;
+    if(!allStuds.length) return h('div',{style:{padding:30,textAlign:'center',color:this.C.mut}},'No active students in this section.');
+    const th=t=>h('th',{style:{textAlign:'left',padding:'9px 12px',fontSize:10.5,color:this.C.mut,textTransform:'uppercase',letterSpacing:.3,fontWeight:600,position:'sticky',top:0,background:this.C.line2,zIndex:1,whiteSpace:'nowrap'}},t);
+    return h('div',{style:{maxHeight:'62vh',overflow:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:13}},
+      h('thead',{},h('tr',{},th('Sl.'),th('Roll No.'),th('Student Name'),th('Sec'),th('Attendance'),th('Remarks'))),
+      h('tbody',{},list.length?list.map((st)=>{ const gi=list.indexOf(st); const cur=ta.marks[st.id]; const active=ta.cursor===gi;
+        const td=(c,style)=>h('td',{style:Object.assign({padding:'7px 12px',borderBottom:'1px solid '+this.C.line2,verticalAlign:'middle'},style)},c);
+        return h('tr',{key:st.id,onClick:()=>this.setState(s=>({ta:Object.assign({},s.ta,{cursor:gi})})),style:{background:active?'#eff6ff':'transparent',cursor:'pointer'}},
+          td(st.serial,{color:this.C.mut,width:36}),
+          td(h('span',{style:{fontFamily:"'IBM Plex Mono',monospace",fontSize:12}},st.roll)),
+          td(h('div',{},h('span',{style:{fontWeight:500}},st.name),st.admissionType!=='Regular'?h('span',{style:{marginLeft:6,fontSize:10,color:this.C.blue,fontWeight:600}},'· '+st.admissionType):null)),
+          td(st.section,{color:this.C.mut}),
+          td(h('div',{style:{display:'flex',gap:5}},
+            this.markBtn('P',cur,()=>this.setMark(st.id,'P'),this.C.P,this.C.Pbg,this.C.Pln),
+            this.markBtn('A',cur,()=>this.setMark(st.id,'A'),this.C.A,this.C.Abg,this.C.Aln),
+            this.markBtn('PC',cur,()=>this.setMark(st.id,'PC'),this.C.PC,this.C.PCbg,this.C.PCln))),
+          td(this.input({type:'text',value:ta.remarks[st.id]||'',placeholder:'—',onChange:e=>this.setRemark(st.id,e.target.value),style:{width:'100%',minWidth:120,padding:'5px 8px',fontSize:12}}))); })
+        : h('tr',{},h('td',{colSpan:6,style:{padding:24,textAlign:'center',color:this.C.mut}},'No students match this filter.')))));
+  }
+  markBtn(v,cur,onClick,color,bg,fg){ const h=React.createElement; const on=cur===v;
+    return h('button',{onClick:e=>{e.stopPropagation();onClick();},title:v==='PC'?'Present in College (official work)':(v==='P'?'Present':'Absent'),
+      style:{minWidth:v==='PC'?46:38,height:34,borderRadius:8,fontSize:13,fontWeight:700,border:'1.5px solid '+(on?color:this.C.line),background:on?color:'#fff',color:on?'#fff':this.C.mut,boxShadow:on?'0 1px 4px '+bg:'none'}},v); }
+
+  // ---- HISTORY ----
+  rHistory(){ const h=React.createElement; const f=this.state.hist; const set=p=>this.setState({hist:Object.assign({},f,p)});
+    let sess=this.state.data.sessions.slice();
+    if(f.from) sess=sess.filter(s=>s.date>=f.from); if(f.to) sess=sess.filter(s=>s.date<=f.to);
+    if(f.date) sess=sess.filter(s=>s.date===f.date);
+    if(f.subject) sess=sess.filter(s=>s.subjectCode===f.subject);
+    if(f.section) sess=sess.filter(s=>s.section===f.section);
+    if(f.period) sess=sess.filter(s=>s.period===f.period);
+    if(f.status) sess=sess.filter(s=>s.status===f.status);
+    if(f.student){ const q=f.student.toLowerCase(); sess=sess.filter(s=>this.recsOf(s.id).some(r=>{const st=this.student(r.studentId);return st&&(st.name.toLowerCase().includes(q)||st.roll.includes(q));})); }
+    sess.sort((a,b)=>b.date.localeCompare(a.date)||(b.period||'').localeCompare(a.period||''));
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      this.card([this.label('Filters'),
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:10,alignItems:'flex-end'}},
+          h('div',{},h('div',{style:{fontSize:11,color:this.C.mut,marginBottom:3}},'From'),this.input({type:'date',value:f.from||'',onChange:e=>set({from:e.target.value})})),
+          h('div',{},h('div',{style:{fontSize:11,color:this.C.mut,marginBottom:3}},'To'),this.input({type:'date',value:f.to||'',onChange:e=>set({to:e.target.value})})),
+          h('div',{},h('div',{style:{fontSize:11,color:this.C.mut,marginBottom:3}},'Subject'),this.select(f.subject||'',v=>set({subject:v}),[{v:'',l:'All subjects'},...this.SUBJECTS.map(s=>({v:s.code,l:s.name}))],{minWidth:170})),
+          h('div',{},h('div',{style:{fontSize:11,color:this.C.mut,marginBottom:3}},'Section'),this.select(f.section||'',v=>set({section:v}),[{v:'',l:'All'},...this.SECTIONS.map(s=>({v:s,l:s}))])),
+          h('div',{},h('div',{style:{fontSize:11,color:this.C.mut,marginBottom:3}},'Status'),this.select(f.status||'',v=>set({status:v}),[{v:'',l:'All'},{v:'saved',l:'Saved'},{v:'draft',l:'Draft'}])),
+          h('div',{style:{flex:1,minWidth:160}},h('div',{style:{fontSize:11,color:this.C.mut,marginBottom:3}},'Student (name / roll)'),this.input({type:'text',value:f.student||'',placeholder:'Search…',onChange:e=>set({student:e.target.value}),style:{width:'100%'}})),
+          this.btn('Clear',()=>this.setState({hist:{}}),'ghost'))]),
+      this.card([h('div',{style:{marginBottom:8,fontSize:12.5,color:this.C.mut}},sess.length+' session(s)'),this.sessionTable(sess,false)])); }
+
+  // ---- ABSENT LAST 2 ----
+  rAbsent2(){ const h=React.createElement; const a=this.state.abs; const subject=a.subject||'BCS-071'; const section=a.section||'CS-2';
+    const res=this.absentLastTwo(subject,section);
+    const th=t=>h('th',{style:{textAlign:'left',padding:'9px 10px',fontSize:10.5,color:this.C.mut,textTransform:'uppercase',letterSpacing:.3,fontWeight:600,borderBottom:'1px solid '+this.C.line,whiteSpace:'nowrap'}},t);
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      this.card(h('div',{style:{display:'flex',flexWrap:'wrap',gap:12,alignItems:'flex-end'}},
+        h('div',{},this.label('Subject'),this.select(subject,v=>this.setState({abs:Object.assign({},a,{subject:v})}),this.SUBJECTS.map(s=>({v:s.code,l:s.name+' ('+s.code+')'})),{minWidth:220})),
+        h('div',{},this.label('Section'),this.select(section,v=>this.setState({abs:Object.assign({},a,{section:v})}),this.SECTIONS.map(s=>({v:s,l:s})))),
+        h('div',{style:{marginLeft:'auto',display:'flex',gap:8}},
+          this.btn('Export to Excel',()=>this.exportAbsent2(subject,section),'green'),
+          this.btn('Print Report',()=>this.printAbsent2(subject,section,res),'ghost')))),
+      res.insufficient?
+        this.card([h('div',{style:{padding:'30px 10px',textAlign:'center',color:this.C.mut}},h('div',{style:{color:this.C.PC,marginBottom:8,display:'flex',justifyContent:'center'}},this.icon('absent2',28)),
+          h('div',{style:{fontSize:14,fontWeight:600,color:this.C.navy}},'Not enough classes conducted'),
+          h('div',{style:{fontSize:12.5,marginTop:4}},'Only '+res.conducted+' class(es) recorded for '+this.subjLabel(subject)+' · '+section+'. At least two completed sessions are required.'))])
+      : h('div',{style:{display:'flex',flexDirection:'column',gap:12}},
+        h('div',{style:{fontSize:12.5,color:this.C.mut}},'Comparing the two most recent sessions: ',h('b',{style:{color:this.C.text}},this.fmtDateShort(res.two[0].date)+(res.two[0].period?' '+res.two[0].period:'')),' and ',h('b',{style:{color:this.C.text}},this.fmtDateShort(res.two[1].date)+(res.two[1].period?' '+res.two[1].period:'')),'. Only students marked ',h('b',{style:{color:this.C.A}},'A'),' in both appear below.'),
+        res.list.length===0?
+          this.card([h('div',{style:{padding:'26px',textAlign:'center',color:this.C.Pln}},h('div',{style:{fontSize:14,fontWeight:600}},'✓ No students absent in both of the last two classes'),h('div',{style:{fontSize:12.5,color:this.C.mut,marginTop:4}},'Nothing to follow up for this subject & section.'))])
+        : this.card([h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
+            h('thead',{},h('tr',{},th('Sl.'),th('Roll No.'),th('Student Name'),th('Sec'),th('1st Absence'),th('2nd Absence'),th('Classes'),th('P'),th('PC'),th('A'),th('Overall %'),th('Follow-up Status'),th('Remarks'))),
+            h('tbody',{},res.list.map((x,i)=>{ const td=(c,style)=>h('td',{style:Object.assign({padding:'8px 10px',borderBottom:'1px solid '+this.C.line2,whiteSpace:'nowrap'},style)},c);
+              return h('tr',{key:x.st.id},td(i+1,{color:this.C.mut}),td(h('span',{style:{fontFamily:"'IBM Plex Mono',monospace",fontSize:11.5}},x.st.roll)),td(x.st.name,{whiteSpace:'normal'}),td(x.st.section),
+                td(this.fmtDateShort(x.first)),td(this.fmtDateShort(x.second)),td(x.stats.conducted),td(x.stats.P),td(x.stats.PC),td(h('b',{style:{color:this.C.A}},x.stats.A)),
+                td(h('b',{style:{color:x.stats.pct<75?this.C.A:this.C.Pln}},x.stats.pct.toFixed(2)+'%')),
+                td(this.select(x.followup,v=>this.setFollowup(x.st.id,subject,section,{status:v}),['Pending','Student Contacted','Parent Contacted','Mentor Informed','Resolved'].map(o=>({v:o,l:o})),{minWidth:150,padding:'5px 8px',fontSize:12})),
+                td(this.input({type:'text',value:x.remarks,placeholder:'—',onChange:e=>this.setFollowup(x.st.id,subject,section,{remarks:e.target.value}),style:{width:140,padding:'5px 8px',fontSize:12}}))); }))))]))); }
+
+  async exportAbsent2(subject,section){ try{ this.setState({busy:true}); const XL=await this.ensureXL(); const res=this.absentLastTwo(subject,section);
+    if(res.insufficient){ this.toast('Not enough classes conducted','error'); return; }
+    const wb=new XL.Workbook(); const ws=wb.addWorksheet('Absent Last 2');
+    const top=this.titleBlock(ws,10,[{t:this.INST.name,b:true,s:12},{t:'Absent in Last Two Consecutive Classes',b:true,s:11,c:'FFDC2626'},{t:this.subjLabel(subject)+' · Section '+section+' · Generated '+this.fmtTs(this.now()),b:false,s:9,c:'FF64748B'}]);
+    const hr=top+1; ws.getRow(hr).values=['Sl.','Roll No.','Name','1st Absence','2nd Absence','Classes','Present','Absent','Overall %','Follow-up']; this.styleHeaderRow(ws.getRow(hr));
+    res.list.forEach((x,i)=>{ const row=ws.getRow(hr+1+i); row.values=[i+1,x.st.roll,x.st.name,this.fmtDateShort(x.first),this.fmtDateShort(x.second),x.stats.conducted,x.stats.present,x.stats.A,x.stats.pct.toFixed(2)+'%',x.followup]; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); });
+    ws.getColumn(1).width=5;ws.getColumn(2).width=17;ws.getColumn(3).width=30;[4,5].forEach(n=>ws.getColumn(n).width=14);[6,7,8,9].forEach(n=>ws.getColumn(n).width=10);ws.getColumn(10).width=18;
+    await this.download(wb,'AbsentLast2_'+section+'_'+subject+'.xlsx');
+  }catch(e){ this.toast('Export failed: '+e.message,'error'); } finally{ this.setState({busy:false}); } }
+
+  printAbsent2(subject,section,res){ if(res.insufficient){ this.toast('Not enough classes conducted','error'); return; } const w=window.open('','_blank'); if(!w){this.toast('Allow pop-ups to print','error');return;}
+    const rows=res.list.map((x,i)=>`<tr><td>${i+1}</td><td>${x.st.roll}</td><td style="text-align:left">${x.st.name}</td><td>${this.fmtDateShort(x.first)}</td><td>${this.fmtDateShort(x.second)}</td><td>${x.stats.pct.toFixed(2)}%</td><td>${x.followup}</td></tr>`).join('');
+    w.document.write(`<html><head><title>Follow-up Report</title><style>body{font-family:Arial;padding:30px;color:#111}h1{font-size:16px;margin:0}h2{font-size:13px;color:#1d4ed8;margin:4px 0}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:12px}th,td{border:1px solid #999;padding:6px;text-align:center}th{background:#12284b;color:#fff}.sig{margin-top:60px;text-align:right}</style></head><body><h1>${this.INST.name}</h1><div>${this.INST.dept}</div><h2>Follow-up Report — Absent in Last Two Consecutive Classes</h2><div>${this.subjLabel(subject)} · Section ${section} · Session ${this.INST.session}</div><table><thead><tr><th>Sl.</th><th>Roll No.</th><th>Name</th><th>1st Absence</th><th>2nd Absence</th><th>Overall %</th><th>Follow-up</th></tr></thead><tbody>${rows||'<tr><td colspan=7>No students</td></tr>'}</tbody></table><div class="sig">Faculty: ${this.INST.faculty}<br><br>Signature: ____________________</div></body></html>`);
+    w.document.close(); setTimeout(()=>w.print(),300); }
+
+  // ---- STUDENT REPORTS ----
+  rReports(){ const h=React.createElement; const r=this.state.rep; const q=(r.q||'').toLowerCase();
+    let matches=[]; if(q){ this.state.data.students.forEach(s=>{ if(s.name.toLowerCase().includes(q)||s.roll.includes(q)) matches.push(s); }); }
+    const sel=r.selected?this.student(r.selected):(matches.length===1?matches[0]:null);
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      this.card([this.label('Find Student'),
+        h('div',{style:{display:'flex',gap:10,flexWrap:'wrap'}},
+          this.input({type:'text',value:r.q||'',placeholder:'Search by name or university roll number…',onChange:e=>this.setState({rep:{q:e.target.value,selected:null}}),style:{flex:1,minWidth:220}})),
+        q&&!sel?h('div',{style:{marginTop:10,display:'flex',flexWrap:'wrap',gap:8,maxHeight:180,overflow:'auto'}},matches.slice(0,40).map(s=>h('button',{key:s.id,onClick:()=>this.setState({rep:Object.assign({},r,{selected:s.id})}),style:{padding:'7px 12px',borderRadius:8,border:'1px solid '+this.C.line,background:'#fff',fontSize:12.5,textAlign:'left'}},h('b',{},s.name),h('span',{style:{color:this.C.mut,marginLeft:6,fontFamily:"'IBM Plex Mono',monospace",fontSize:11}},s.roll+' · '+s.section))),matches.length===0?h('div',{style:{color:this.C.mut,fontSize:12.5}},'No matches.'):null):null]),
+      sel?this.rStudentProfile(sel):h('div',{style:{textAlign:'center',color:this.C.mut,fontSize:13,padding:'30px'}},'Search and select a student to view their attendance report.')); }
+
+  rStudentProfile(st){ const h=React.createElement; const combined=this.studentAllStats(st.id);
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      this.card([h('div',{style:{display:'flex',flexWrap:'wrap',gap:16,alignItems:'center'}},
+        h('div',{style:{width:52,height:52,borderRadius:12,background:this.C.navy,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:20,fontWeight:700}},st.name.trim()[0]),
+        h('div',{style:{flex:1,minWidth:180}},h('div',{style:{fontSize:17,fontWeight:700,color:this.C.navy}},st.name),
+          h('div',{style:{fontSize:12.5,color:this.C.mut,fontFamily:"'IBM Plex Mono',monospace"}},st.roll+' · Section '+st.section+' · '+st.admissionType+(st.active?'':' · Inactive'))),
+        h('div',{style:{textAlign:'center'}},h('div',{style:{fontSize:28,fontWeight:700,fontFamily:"'IBM Plex Mono',monospace",color:combined.pct<75?this.C.A:this.C.Pln}},combined.pct.toFixed(1)+'%'),h('div',{style:{fontSize:10.5,color:this.C.mut}},'Combined ('+combined.present+'/'+combined.conducted+')')))]),
+      h('div',{style:{display:'grid',gridTemplateColumns:this.state.mobile?'1fr':'1fr 1fr',gap:14}},
+        this.SUBJECTS.map(su=>{ const s=this.studentSubjectStats(st.id,su.code); const cons=this.consecutiveAbsence(st.id,su.code);
+          return this.card([h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}},
+              h('div',{style:{fontWeight:700,fontSize:14,color:this.C.navy}},su.name),h('span',{style:{fontSize:11,color:this.C.mut,fontFamily:"'IBM Plex Mono',monospace"}},su.code)),
+            h('div',{style:{display:'flex',gap:16,flexWrap:'wrap',marginBottom:10}},
+              this.miniStat('Conducted',s.conducted,this.C.navy),this.miniStat('P',s.P,this.C.P),this.miniStat('PC',s.PC,this.C.PC),this.miniStat('Present',s.present,this.C.Pln),this.miniStat('A',s.A,this.C.A),this.miniStat('%',s.pct.toFixed(1),s.pct<75?this.C.A:this.C.Pln)),
+            cons>=2?h('div',{style:{fontSize:11.5,color:this.C.A,fontWeight:600,marginBottom:8}},'⚠ '+cons+' consecutive absences'):null,
+            h('div',{style:{display:'flex',flexWrap:'wrap',gap:5}},s.hist.length?s.hist.map((x,i)=>h('div',{key:i,title:this.fmtDateShort(x.date)+(x.period?' '+x.period:''),style:{width:26,height:26,borderRadius:6,display:'flex',alignItems:'center',justifyContent:'center',fontSize:10,fontWeight:700,background:x.status==='A'?this.C.Abg:x.status==='PC'?this.C.PCbg:this.C.Pbg,color:x.status==='A'?this.C.Aln:x.status==='PC'?this.C.PCln:this.C.Pln}},x.status)):h('span',{style:{fontSize:12,color:this.C.mut}},'No classes yet'))]); }))); }
+  miniStat(l,v,c){ const h=React.createElement; return h('div',{style:{textAlign:'center'}},h('div',{style:{fontSize:18,fontWeight:700,fontFamily:"'IBM Plex Mono',monospace",color:c}},v),h('div',{style:{fontSize:10,color:this.C.mut}},l)); }
+
+  // ---- LOW ATTENDANCE ----
+  rLow(){ const h=React.createElement; const l=this.state.low; const thr=l.threshold; const secF=l.section||''; const subF=l.subject||'';
+    const rows=[]; this.SECTIONS.forEach(sec=>{ if(secF&&secF!==sec)return; this.SUBJECTS.forEach(su=>{ if(subF&&subF!==su.code)return; this.studentsIn(sec).forEach(st=>{ const s=this.studentSubjectStats(st.id,su.code); if(s.conducted>0&&s.pct<thr) rows.push({st,su,s}); }); }); });
+    rows.sort((a,b)=>a.s.pct-b.s.pct);
+    const th=t=>h('th',{style:{textAlign:'left',padding:'9px 10px',fontSize:10.5,color:this.C.mut,textTransform:'uppercase',letterSpacing:.3,fontWeight:600,borderBottom:'1px solid '+this.C.line,whiteSpace:'nowrap'}},t);
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      this.card([h('div',{style:{display:'flex',flexWrap:'wrap',gap:12,alignItems:'flex-end'}},
+        h('div',{},this.label('Threshold'),h('div',{style:{display:'flex',gap:6}},[75,70,65].map(t=>h('button',{key:t,onClick:()=>this.setState({low:Object.assign({},l,{threshold:t})}),style:{padding:'8px 12px',borderRadius:7,fontSize:12.5,fontWeight:600,border:'1px solid '+(thr===t?this.C.primary:this.C.line),background:thr===t?this.C.primary:'#fff',color:thr===t?'#fff':this.C.text}},'< '+t+'%')),
+          this.input({type:'number',value:thr,min:1,max:100,onChange:e=>this.setState({low:Object.assign({},l,{threshold:Number(e.target.value)||0})}),style:{width:80}}))),
+        h('div',{},this.label('Section'),this.select(secF,v=>this.setState({low:Object.assign({},l,{section:v})}),[{v:'',l:'All'},...this.SECTIONS.map(s=>({v:s,l:s}))])),
+        h('div',{},this.label('Subject'),this.select(subF,v=>this.setState({low:Object.assign({},l,{subject:v})}),[{v:'',l:'All subjects'},...this.SUBJECTS.map(s=>({v:s.code,l:s.name}))],{minWidth:170})),
+        h('div',{style:{marginLeft:'auto',display:'flex',gap:8}},this.btn('Export to Excel',()=>this.exportLow(thr,secF,subF,rows),'green'),this.btn('Print',()=>this.printLow(thr,rows),'ghost')))]),
+      this.card([h('div',{style:{marginBottom:8,fontSize:12.5,color:this.C.mut}},rows.length+' student-subject record(s) below '+thr+'%'),
+        rows.length?h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
+          h('thead',{},h('tr',{},th('Roll No.'),th('Student Name'),th('Sec'),th('Subject'),th('Conducted'),th('P'),th('PC'),th('A'),th('%'),th('Shortage'))),
+          h('tbody',{},rows.map((r,i)=>{ const td=(c,style)=>h('td',{style:Object.assign({padding:'8px 10px',borderBottom:'1px solid '+this.C.line2,whiteSpace:'nowrap'},style)},c);
+            return h('tr',{key:i},td(h('span',{style:{fontFamily:"'IBM Plex Mono',monospace",fontSize:11.5}},r.st.roll)),td(r.st.name,{whiteSpace:'normal'}),td(r.st.section),td(r.su.name),td(r.s.conducted),td(r.s.P),td(r.s.PC),td(h('b',{style:{color:this.C.A}},r.s.A)),td(h('b',{style:{color:this.C.A}},r.s.pct.toFixed(2)+'%')),td(h('b',{style:{color:this.C.PC}},(thr-r.s.pct).toFixed(2)+'%'))); }))))
+        :h('div',{style:{padding:'24px',textAlign:'center',color:this.C.Pln,fontSize:13,fontWeight:600}},'✓ No students below '+thr+'%')])); }
+
+  async exportLow(thr,sec,sub,rows){ try{ this.setState({busy:true}); const XL=await this.ensureXL(); const wb=new XL.Workbook(); const ws=wb.addWorksheet('Low Attendance');
+    const top=this.titleBlock(ws,10,[{t:this.INST.name,b:true,s:12},{t:'Low-Attendance Report (below '+thr+'%)',b:true,s:11,c:'FFDC2626'},{t:(sec||'All sections')+' · '+(sub?this.subjLabel(sub):'All subjects')+' · Generated '+this.fmtTs(this.now()),b:false,s:9,c:'FF64748B'}]);
+    const hr=top+1; ws.getRow(hr).values=['Roll No.','Name','Section','Subject','Conducted','Present','A','%','Shortage %']; this.styleHeaderRow(ws.getRow(hr));
+    rows.forEach((r,i)=>{ const row=ws.getRow(hr+1+i); row.values=[r.st.roll,r.st.name,r.st.section,r.su.name,r.s.conducted,r.s.present,r.s.A,r.s.pct.toFixed(2)+'%',(thr-r.s.pct).toFixed(2)+'%']; row.eachCell(c=>{c.border=this.border();c.font={size:9};}); });
+    ws.getColumn(1).width=17;ws.getColumn(2).width=30;ws.getColumn(4).width=20;[3,5,6,7,8,9].forEach(n=>ws.getColumn(n).width=11);
+    await this.download(wb,'LowAttendance_below'+thr+'.xlsx');
+  }catch(e){ this.toast('Export failed: '+e.message,'error'); } finally{ this.setState({busy:false}); } }
+  printLow(thr,rows){ const w=window.open('','_blank'); if(!w){this.toast('Allow pop-ups to print','error');return;} const body=rows.map(r=>`<tr><td>${r.st.roll}</td><td style="text-align:left">${r.st.name}</td><td>${r.st.section}</td><td style="text-align:left">${r.su.name}</td><td>${r.s.conducted}</td><td>${r.s.present}</td><td>${r.s.A}</td><td>${r.s.pct.toFixed(2)}%</td></tr>`).join('');
+    w.document.write(`<html><head><title>Low Attendance</title><style>body{font-family:Arial;padding:30px}h1{font-size:16px;margin:0}h2{font-size:13px;color:#dc2626}table{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}th,td{border:1px solid #999;padding:6px;text-align:center}th{background:#12284b;color:#fff}</style></head><body><h1>${this.INST.name}</h1><div>${this.INST.dept}</div><h2>Low-Attendance Report (below ${thr}%)</h2><table><thead><tr><th>Roll No.</th><th>Name</th><th>Sec</th><th>Subject</th><th>Conducted</th><th>Present</th><th>A</th><th>%</th></tr></thead><tbody>${body||'<tr><td colspan=8>None</td></tr>'}</tbody></table></body></html>`); w.document.close(); setTimeout(()=>w.print(),300); }
+
+  // ---- EXPORT SCREEN ----
+  rExport(){ const h=React.createElement; const e=this.state.exp; const sec=e.section||'CS-2'; const sub=e.subject||'BCS-071';
+    const optCard=(letter,title,desc,body)=>this.card([h('div',{style:{display:'flex',gap:12,alignItems:'flex-start'}},
+      h('div',{style:{width:34,height:34,borderRadius:9,background:this.C.navy,color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:15,flexShrink:0}},letter),
+      h('div',{style:{flex:1}},h('div',{style:{fontWeight:700,fontSize:14.5,color:this.C.navy}},title),h('div',{style:{fontSize:12,color:this.C.mut,marginTop:2,lineHeight:1.45}},desc),h('div',{style:{marginTop:12}},body)))]);
+    const secSel=this.select(sec,v=>this.setState({exp:Object.assign({},e,{section:v})}),this.SECTIONS.map(s=>({v:s,l:s})),{minWidth:90});
+    const subSel=this.select(sub,v=>this.setState({exp:Object.assign({},e,{subject:v})}),this.SUBJECTS.map(s=>({v:s.code,l:s.name})),{minWidth:170});
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      h('div',{style:{fontSize:12.5,color:this.C.mut}},'Professionally formatted .xlsx workbooks with formulas, conditional colour-coding (P green · A red · PC amber), borders, frozen panes and filters.'),
+      h('div',{style:{display:'grid',gridTemplateColumns:this.state.mobile?'1fr':'1fr 1fr',gap:14}},
+        optCard('A','Date-Wise Attendance Sheet','One row per student, one column per class date (with period). Totals & attendance % via Excel formulas, colour-coded marks, frozen headers, filters.',
+          h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}},secSel,subSel,this.btn('Generate',()=>this.exportDateWise(sub,sec),'primary'))),
+        optCard('B','Session-Wise Attendance Sheet','Single session with institution header, summary block and faculty signature area. Choose a session below.',
+          h('div',{},this.select(e.sessionId||(this.savedSessions()[0]&&this.savedSessions()[0].id)||'',v=>this.setState({exp:Object.assign({},e,{sessionId:v})}),this.savedSessions().map(s=>({v:s.id,l:this.fmtDateShort(s.date)+' · '+this.subj(s.subjectCode).name+' · '+s.section+(s.period?' · '+s.period:'')})),{minWidth:260,marginRight:8}),
+            this.btn('Generate',()=>{const id=e.sessionId||(this.savedSessions()[0]&&this.savedSessions()[0].id);if(id)this.exportSession(id);else this.toast('No sessions to export','error');},'primary'))),
+        optCard('C','Complete Subject Register','Multi-sheet workbook: Register · Summary · Below 75% · Absent Last 2 · Student Master.',
+          h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}},secSel,subSel,this.btn('Generate',()=>this.exportRegister(sec,sub),'primary'))),
+        optCard('D','Combined Workbook','All four section×subject summaries plus Low-Attendance and Consecutive-Absence sheets in one file.',
+          this.btn('Generate Combined Workbook',()=>this.exportCombined(),'dark'))),
+      this.card([this.label('Backup'),h('div',{style:{fontSize:12.5,color:this.C.mut,marginBottom:10}},'Export the entire database (students, sessions, records, follow-ups, audit log) as a JSON backup.'),this.btn('Download JSON Backup',()=>this.backup(),'ghost')])); }
+
+  // ---- STUDENT MANAGEMENT ----
+  rStudents(){ const h=React.createElement; const s=this.state.stu; const secF=s.section||'CS-2'; const q=(s.q||'').toLowerCase();
+    let list=this.studentsIn(secF,true); if(q) list=list.filter(x=>x.name.toLowerCase().includes(q)||x.roll.includes(q));
+    const th=t=>h('th',{style:{textAlign:'left',padding:'9px 10px',fontSize:10.5,color:this.C.mut,textTransform:'uppercase',letterSpacing:.3,fontWeight:600,borderBottom:'1px solid '+this.C.line,whiteSpace:'nowrap'}},t);
+    const editing=s.editing; const form=s.form||{};
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      h('div',{style:{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center'}},
+        h('div',{style:{display:'flex',gap:6}},this.SECTIONS.map(sec=>h('button',{key:sec,onClick:()=>this.setState({stu:Object.assign({},s,{section:sec})}),style:{padding:'8px 16px',borderRadius:8,fontSize:12.5,fontWeight:600,border:'1px solid '+(secF===sec?this.C.primary:this.C.line),background:secF===sec?this.C.primary:'#fff',color:secF===sec?'#fff':this.C.text}},sec+' ('+this.studentsIn(sec,true).length+')'))),
+        this.input({type:'text',value:s.q||'',placeholder:'Search name / roll…',onChange:e=>this.setState({stu:Object.assign({},s,{q:e.target.value})}),style:{flex:1,minWidth:160}}),
+        this.btn('+ Add Student',()=>this.setState({stu:Object.assign({},s,{editing:'new',form:{roll:'',name:'',section:secF,admissionType:'Regular',active:true}})}),'primary'),
+        this.btn('Re-import Excel',()=>this.setState({stu:Object.assign({},s,{showImport:!s.showImport})}),'ghost')),
+      s.showImport?this.rImportPanel():null,
+      editing?this.rStudentForm(editing,form):null,
+      this.card([h('div',{style:{marginBottom:8,fontSize:12.5,color:this.C.mut}},list.length+' student(s) · '+list.filter(x=>x.active).length+' active'),
+        h('div',{style:{overflowX:'auto',maxHeight:'60vh'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
+          h('thead',{},h('tr',{},th('Sl.'),th('Roll No.'),th('Name'),th('Section'),th('Admission'),th('Status'),th('',{textAlign:'right'}))),
+          h('tbody',{},list.map(x=>{ const td=(c,style)=>h('td',{style:Object.assign({padding:'7px 10px',borderBottom:'1px solid '+this.C.line2,whiteSpace:'nowrap'},style)},c);
+            return h('tr',{key:x.id,style:{opacity:x.active?1:.5}},td(x.serial,{color:this.C.mut}),td(h('span',{style:{fontFamily:"'IBM Plex Mono',monospace",fontSize:11.5}},x.roll)),td(x.name,{whiteSpace:'normal'}),td(x.section),
+              td(x.admissionType==='Regular'?h('span',{style:{color:this.C.mut}},'Regular'):this.pill(x.admissionType,this.C.blue,'#dbeafe')),
+              td(x.active?this.pill('Active',this.C.Pln,this.C.Pbg):this.pill('Inactive',this.C.mut,this.C.line2)),
+              td(h('div',{style:{display:'flex',gap:6,justifyContent:'flex-end'}},
+                this.btn('Edit',()=>this.setState({stu:Object.assign({},s,{editing:x.id,form:{roll:x.roll,name:x.name,section:x.section,admissionType:x.admissionType,active:x.active}})}),'ghost',{padding:'4px 9px',fontSize:11}),
+                this.btn(x.active?'Deactivate':'Activate',()=>this.toggleStudentActive(x.id),'ghost',{padding:'4px 9px',fontSize:11}),
+                this.btn('Remove',()=>this.removeStudent(x.id),'danger',{padding:'4px 9px',fontSize:11})),{textAlign:'right'})); }))))])); }
+
+  rStudentForm(editing,form){ const h=React.createElement; const s=this.state.stu; const set=p=>this.setState({stu:Object.assign({},s,{form:Object.assign({},form,p)})});
+    return this.card([h('div',{style:{fontWeight:700,fontSize:14,color:this.C.navy,marginBottom:12}},editing==='new'?'Add New Student':'Edit Student'),
+      h('div',{style:{display:'flex',flexWrap:'wrap',gap:12,alignItems:'flex-end'}},
+        h('div',{},this.label('University Roll No.'),this.input({type:'text',value:form.roll,onChange:e=>set({roll:e.target.value}),style:{width:180,fontFamily:"'IBM Plex Mono',monospace"}})),
+        h('div',{style:{flex:1,minWidth:200}},this.label('Student Name'),this.input({type:'text',value:form.name,onChange:e=>set({name:e.target.value}),style:{width:'100%'}})),
+        h('div',{},this.label('Section'),this.select(form.section,v=>set({section:v}),this.SECTIONS.map(x=>({v:x,l:x})))),
+        h('div',{},this.label('Admission Type'),this.select(form.admissionType,v=>set({admissionType:v}),['Regular','Branch Change','Lateral Entry'].map(x=>({v:x,l:x})),{minWidth:150})),
+        h('label',{style:{display:'flex',alignItems:'center',gap:6,fontSize:12.5}},h('input',{type:'checkbox',checked:!!form.active,onChange:e=>set({active:e.target.checked})}),'Active')),
+      h('div',{style:{display:'flex',gap:8,marginTop:14}},
+        this.btn(editing==='new'?'Add Student':'Save Changes',()=>{ if(this.saveStudent(form,editing==='new'?null:editing)) this.setState({stu:Object.assign({},s,{editing:null,form:null})}); },'primary'),
+        this.btn('Cancel',()=>this.setState({stu:Object.assign({},s,{editing:null,form:null})}),'ghost'))]); }
+
+  rImportPanel(){ const h=React.createElement; const res=this.state.stu.importResult;
+    return this.card([h('div',{style:{fontWeight:700,fontSize:14,color:this.C.navy,marginBottom:6}},'Re-import Students from Excel'),
+      h('div',{style:{fontSize:12.5,color:this.C.mut,marginBottom:12,lineHeight:1.5}},'Upload an updated workbook with sheets named ',h('b',{},'CS-2'),' and ',h('b',{},'CS-3'),'. Existing students (matched by roll number) are updated; new students are added. ',h('b',{},'Attendance is never deleted.'),' Duplicate or nameless rows are reported and skipped.'),
+      h('label',{style:{display:'inline-flex',alignItems:'center',gap:8,padding:'9px 16px',borderRadius:8,background:this.C.primary,color:'#fff',fontSize:12.5,fontWeight:600,cursor:'pointer'}},this.icon('export',15),'Choose .xlsx file',
+        h('input',{type:'file',accept:'.xlsx,.xls',style:{display:'none'},onChange:e=>{if(e.target.files[0])this.reimportExcel(e.target.files[0]);e.target.value='';}})),
+      res?h('div',{style:{marginTop:12,padding:'10px 14px',borderRadius:8,background:this.C.line2,fontSize:12.5}},
+        h('div',{style:{fontWeight:600,color:this.C.Pln}},'✓ '+res.added+' added · '+res.updated+' updated'),
+        res.errors.length?h('div',{style:{marginTop:6,color:this.C.A}},res.errors.length+' skipped: '+res.errors.slice(0,5).join('; ')+(res.errors.length>5?'…':'')):null):null]); }
+
+  // ---- SETTINGS ----
+  rSettings(){ const h=React.createElement; const d=this.state.data;
+    return h('div',{style:{display:'flex',flexDirection:'column',gap:14}},
+      h('div',{style:{display:'grid',gridTemplateColumns:this.state.mobile?'1fr':'1fr 1fr',gap:14}},
+        this.card([this.label('Institution'),
+          h('div',{style:{fontSize:13,lineHeight:1.9}},h('div',{style:{fontWeight:700,color:this.C.navy}},this.INST.name),h('div',{},this.INST.dept),
+            h('div',{},'Academic Session: ',h('b',{},this.INST.session)),h('div',{},'Semester: ',h('b',{},this.INST.sem)),h('div',{},'Faculty: ',h('b',{},this.INST.faculty)))]),
+        this.card([this.label('Subjects & Sections'),
+          h('div',{style:{display:'flex',flexDirection:'column',gap:8,marginBottom:14}},this.SUBJECTS.map(s=>h('div',{key:s.code,style:{display:'flex',alignItems:'center',gap:8,fontSize:13}},this.pill(s.code,this.C.primary,'#dbeafe'),s.name))),
+          h('div',{style:{display:'flex',gap:8}},this.SECTIONS.map(s=>h('div',{key:s,style:{padding:'6px 14px',borderRadius:8,background:this.C.line2,fontSize:13,fontWeight:600}},s+' — '+this.studentsIn(s,true).length+' students')))])),
+      this.card([this.label('Backup & Restore'),
+        h('div',{style:{fontSize:12.5,color:this.C.mut,marginBottom:12}},'All data is saved automatically in this browser and survives refresh. Export a backup file to move data between devices or keep an off-device copy.'),
+        h('div',{style:{display:'flex',gap:10,flexWrap:'wrap'}},
+          this.btn('Download Backup (JSON)',()=>this.backup(),'primary'),
+          h('label',{style:{display:'inline-flex',alignItems:'center',gap:8,padding:'9px 16px',borderRadius:8,border:'1px solid '+this.C.line,background:'#fff',fontSize:12.5,fontWeight:600,cursor:'pointer'}},'Restore from Backup',h('input',{type:'file',accept:'.json',style:{display:'none'},onChange:e=>{if(e.target.files[0])this.restore(e.target.files[0]);e.target.value='';}})),
+          this.btn('Combined Excel Backup',()=>this.exportCombined(),'ghost'),
+          this.btn('Reset to Workbook Data',()=>this.resetSeed(),'danger'))]),
+      this.card([this.label('Data Summary'),h('div',{style:{display:'flex',flexWrap:'wrap',gap:24,fontSize:13}},
+        h('div',{},h('b',{style:{fontSize:20,fontFamily:"'IBM Plex Mono',monospace",color:this.C.navy}},d.students.length),h('div',{style:{fontSize:11,color:this.C.mut}},'Students')),
+        h('div',{},h('b',{style:{fontSize:20,fontFamily:"'IBM Plex Mono',monospace",color:this.C.navy}},d.sessions.length),h('div',{style:{fontSize:11,color:this.C.mut}},'Sessions')),
+        h('div',{},h('b',{style:{fontSize:20,fontFamily:"'IBM Plex Mono',monospace",color:this.C.navy}},d.records.length),h('div',{style:{fontSize:11,color:this.C.mut}},'Records')),
+        h('div',{},h('b',{style:{fontSize:20,fontFamily:"'IBM Plex Mono',monospace",color:this.C.navy}},d.followups.length),h('div',{style:{fontSize:11,color:this.C.mut}},'Follow-ups')))]),
+      this.card([this.label('Audit Log'),h('div',{style:{maxHeight:260,overflow:'auto'}},
+        d.audit.length?d.audit.slice(0,60).map((a,i)=>h('div',{key:i,style:{display:'flex',gap:10,padding:'7px 0',borderBottom:'1px solid '+this.C.line2,fontSize:12}},
+          h('span',{style:{color:this.C.mut,fontFamily:"'IBM Plex Mono',monospace",fontSize:11,whiteSpace:'nowrap'}},this.fmtTs(a.ts)),
+          this.pill(a.action,this.C.navy,this.C.line2),
+          h('span',{style:{color:this.C.text}},a.detail||a.table))):h('div',{style:{color:this.C.mut,fontSize:12.5}},'No activity yet.'))])); }
+
+  // ---- overlays ----
+  rToast(){ const h=React.createElement; const t=this.state.toast; const c=t.type==='error'?this.C.A:t.type==='success'?this.C.P:this.C.navy;
+    return h('div',{style:{position:'fixed',bottom:this.state.mobile?78:24,left:'50%',transform:'translateX(-50%)',zIndex:200,background:this.C.navy,color:'#fff',padding:'11px 18px',borderRadius:10,fontSize:13,fontWeight:500,boxShadow:'0 8px 24px rgba(0,0,0,.25)',display:'flex',alignItems:'center',gap:10,animation:'toastIn .2s ease',maxWidth:'90vw'}},
+      h('span',{style:{width:9,height:9,borderRadius:'50%',background:c,flexShrink:0}}),t.msg); }
+  rConfirm(){ const h=React.createElement; const c=this.state.confirm;
+    return h('div',{style:{position:'fixed',inset:0,background:'rgba(15,23,42,.5)',zIndex:300,display:'flex',alignItems:'center',justifyContent:'center',padding:20,animation:'fadeIn .15s'},onClick:()=>this.setState({confirm:null})},
+      h('div',{onClick:e=>e.stopPropagation(),style:{background:'#fff',borderRadius:14,padding:22,maxWidth:440,width:'100%',boxShadow:'0 20px 60px rgba(0,0,0,.3)'}},
+        h('div',{style:{fontWeight:700,fontSize:16,color:this.C.navy,marginBottom:c.danger?4:12}},c.title),
+        c.danger?h('div',{style:{width:38,height:38,borderRadius:'50%',background:this.C.Abg,color:this.C.A,display:'flex',alignItems:'center',justifyContent:'center',marginBottom:10}},this.icon('absent2',20)):null,
+        c.lines?h('div',{style:{fontSize:13,color:this.C.mut,lineHeight:1.6,marginBottom:16}},c.lines.map((l,i)=>h('div',{key:i,style:{fontWeight:i===1&&c.lines.length>1?600:400,color:i>0?this.C.text:this.C.mut}},l))):null,
+        c.table?h('div',{style:{border:'1px solid '+this.C.line,borderRadius:10,overflow:'hidden',marginBottom:16}},c.table.map((r,i)=>h('div',{key:i,style:{display:'flex',justifyContent:'space-between',padding:'7px 13px',fontSize:12.5,background:i%2?'#fff':this.C.line2,borderTop:i?'1px solid '+this.C.line2:'none'}},h('span',{style:{color:this.C.mut}},r[0]),h('b',{style:{color:this.C.navy}},r[1])))):null,
+        h('div',{style:{display:'flex',gap:10,justifyContent:'flex-end'}},
+          this.btn(c.cancelLabel||'Cancel',()=>this.setState({confirm:null}),'ghost'),
+          this.btn(c.okLabel||'Confirm',c.onOk,c.danger?'danger':'primary',c.danger?{background:this.C.A,color:'#fff',border:'1px solid '+this.C.A}:{})))); }
+  rBusy(){ const h=React.createElement; return h('div',{style:{position:'fixed',inset:0,background:'rgba(255,255,255,.6)',zIndex:400,display:'flex',alignItems:'center',justifyContent:'center'}},
+    h('div',{style:{background:'#fff',padding:'18px 26px',borderRadius:12,boxShadow:'0 8px 30px rgba(0,0,0,.2)',display:'flex',alignItems:'center',gap:14,fontSize:13,fontWeight:600,color:this.C.navy}},
+      h('div',{style:{width:22,height:22,border:'3px solid '+this.C.line,borderTopColor:this.C.primary,borderRadius:'50%',animation:'spin .7s linear infinite'}}),'Generating Excel workbook…')); }
+}
+</script>
+</body>
+</html>
